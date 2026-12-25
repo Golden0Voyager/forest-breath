@@ -1,0 +1,7 @@
+node_modules
+dist
+.DS_Store
+.box-agent/
+.box-agent-scratch/
+.env
+*.log

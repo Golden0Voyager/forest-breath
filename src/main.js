@@ -1,0 +1,241 @@
+// 入口：把声音引擎、三维世界与界面接在一起。
+
+import './style.css';
+import { BREATH_PATTERNS, sceneById } from './config/scenes.js';
+import { AudioEngine } from './audio/engine.js';
+import { World } from './scene/world.js';
+import { UI } from './ui/ui.js';
+import { BreathGuide } from './breath.js';
+
+const params = new URLSearchParams(location.search);
+const STORE_KEY = 'forest-breath:v1';
+
+function loadStore() {
+  try {
+    return JSON.parse(localStorage.getItem(STORE_KEY)) || {};
+  } catch {
+    return {};
+  }
+}
+
+function saveStore(patch) {
+  try {
+    localStorage.setItem(STORE_KEY, JSON.stringify({ ...loadStore(), ...patch }));
+  } catch {
+    /* 隐私模式下可能不可写 */
+  }
+}
+
+const store = loadStore();
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const coarse = window.matchMedia('(pointer: coarse)').matches;
+const qParam = params.get('q');
+const quality = ['low', 'medium', 'high'].includes(qParam) ? qParam : coarse ? 'medium' : 'high';
+
+const engine = new AudioEngine();
+const breath = new BreathGuide((phase, dur) => {
+  engine.breath(phase, dur);
+});
+
+let world = null;
+let current = sceneById(params.get('scene') || store.scene);
+let started = false;
+let paused = false;
+let pausedAt = 0;
+let ending = false;
+let timerEnd = 0;
+let lastTimerMin = 0;
+
+/** 画面与呼吸都跟着声音时钟走：暂停时一起停，帧率再低音画也不会错位。 */
+const clock = () => (engine.started ? engine.now : performance.now() / 1000);
+const audioNow = () => engine.now;
+
+const ui = new UI({
+  onPreview(id) {
+    if (started) return;
+    current = sceneById(id);
+    world?.setScene(current, { instant: true });
+  },
+  onStart() {
+    start();
+  },
+  onScene(id) {
+    switchScene(id);
+  },
+  onLayer(id, v) {
+    engine.setLayer(id, v);
+  },
+  onMaster(v) {
+    engine.setMaster(v);
+    saveStore({ master: v });
+  },
+  onWind(v) {
+    engine.setWind(v);
+  },
+  onPlay() {
+    togglePlay();
+  },
+  onBreath(id) {
+    setBreath(id);
+  },
+  onTimer(min) {
+    setTimer(min);
+  },
+  onAgain(withTimer) {
+    restart(withTimer);
+  },
+});
+
+try {
+  world = new World(document.getElementById('scene'), { quality, reducedMotion, autoQuality: !qParam });
+} catch (err) {
+  console.error(err);
+  ui.showFatal('当前浏览器无法启用 WebGL，三维画面不可用。请换用新版 Chrome、Edge、Safari 或 Firefox。');
+}
+
+ui.selectIntro(current.id);
+
+function start() {
+  if (started || !world) return;
+  started = true;
+  engine.start();
+  engine.setMaster(store.master ?? 0.8);
+  engine.setScene(current.id, { instant: true });
+  ui.setScene(current, engine.levels, engine.wind, engine.master);
+  ui.showMain();
+  world.setScene(current);
+  saveStore({ scene: current.id });
+  if (store.breath) setBreath(store.breath);
+  setTimeout(() => ui.toast('轻点树木，听落叶与颂钵 · 拖动可环顾四周', 5200), 2600);
+}
+
+function switchScene(id) {
+  const sc = sceneById(id);
+  if (ending || !world || sc.id === current.id) return;
+  current = sc;
+  world.setScene(sc);
+  if (started) engine.setScene(sc.id);
+  ui.setScene(sc, sc.audio.layers, sc.audio.wind, engine.master);
+  saveStore({ scene: sc.id });
+}
+
+function togglePlay() {
+  if (!started || ending) return;
+  paused = !paused;
+  if (paused) {
+    pausedAt = performance.now();
+    engine.pause();
+  } else {
+    if (timerEnd) timerEnd += performance.now() - pausedAt;
+    engine.resume();
+  }
+  ui.setPlaying(!paused);
+}
+
+function setBreath(id) {
+  const p = BREATH_PATTERNS.find((x) => x.id === id) || null;
+  if (!p) {
+    breath.stop();
+    ui.setBreath(null);
+    saveStore({ breath: null });
+    return;
+  }
+  breath.start(p, clock());
+  ui.setBreath(p.id);
+  saveStore({ breath: p.id });
+}
+
+function setTimer(min) {
+  ui.setTimer(min);
+  if (min > 0) {
+    lastTimerMin = min;
+    timerEnd = performance.now() + min * 60000;
+    ui.setTimerLeft(min * 60);
+    ui.toast(`已设定 ${min} 分钟，结束时声音会缓缓淡出`);
+  } else {
+    timerEnd = 0;
+  }
+}
+
+function finish() {
+  ending = true;
+  timerEnd = 0;
+  ui.setTimer(0);
+  setBreath(null);
+  engine.fadeTo(0, 24);
+  world.fadeOut(10);
+  setTimeout(() => {
+    if (ending) ui.showEnd();
+  }, 22000);
+}
+
+function restart(withTimer) {
+  ui.hideEnd();
+  ending = false;
+  paused = false;
+  ui.setPlaying(true);
+  engine.fadeTo(1, 6);
+  world.fadeIn(6);
+  if (store.breath) setBreath(store.breath);
+  if (withTimer && lastTimerMin > 0) setTimer(lastTimerMin);
+}
+
+// 声音事件 → 画面
+engine.on('bird', (e) => world?.onBird(e, audioNow()));
+engine.on('cricket', (e) => world?.onCricket(e, audioNow()));
+engine.on('trill', (e) => world?.onTrill(e, audioNow()));
+engine.on('bowl', (e) => world?.onBowl(e, audioNow()));
+engine.on('thunder', (e) => world?.onThunder(e, audioNow()));
+
+// 轻点树木：颂钵在树的方向响起，树冠落下一阵叶子
+world?.setScene(current, { instant: true });
+if (world) {
+  world.onTap = (x, y) => {
+    if (!started || paused || ending) return;
+    const tree = world.pickTree(x, y);
+    if (!tree) return;
+    const c = tree.crown;
+    const d = Math.hypot(c.x, c.z) || 1;
+    const k = Math.min(1, 12 / d);
+    engine.strikeBowl({ x: c.x * k, y: c.y, z: c.z * k }, 0.9);
+    world.leafBurst(tree);
+  };
+  window.addEventListener('resize', () => world.resize());
+}
+
+let last = performance.now();
+function frame(now) {
+  // 先排下一帧：即使某一帧出错，画面循环也不会停住
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.1, (now - last) / 1000);
+  last = now;
+  const b = breath.update(clock());
+  if (b) ui.setBreathState(b);
+  world.setBreath(b ? b.value : 0, !!b);
+  engine.update(world.camera);
+  world.update(dt, started ? engine : null);
+  ui.setLevel(engine.vis.level);
+  if (timerEnd && !paused && !ending) {
+    const left = (timerEnd - now) / 1000;
+    ui.setTimerLeft(left);
+    if (left <= 0) finish();
+  }
+}
+if (world) requestAnimationFrame(frame);
+
+// 调试与自检入口
+window.__forest = {
+  engine,
+  ui,
+  get world() {
+    return world;
+  },
+  get current() {
+    return current;
+  },
+  start,
+  switchScene,
+  setBreath,
+  setTimer,
+  finish,
+};

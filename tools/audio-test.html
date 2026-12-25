@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>音频自检 · 林间静听</title>
+    <style>
+      body { background: #101614; color: #d7e6d9; font: 13px/1.5 ui-monospace, Menlo, monospace; padding: 24px; }
+      pre { white-space: pre-wrap; }
+    </style>
+  </head>
+  <body>
+    <h3>音频离线渲染自检</h3>
+    <pre id="out">running…</pre>
+    <script type="module">
+      import { renderOffline } from '/src/audio/engine.js';
+      import { SCENES, LAYERS } from '/src/config/scenes.js';
+
+      const db = (v) => (v > 0 ? 20 * Math.log10(v) : -Infinity);
+
+      function fft(re, im) {
+        const n = re.length;
+        for (let i = 1, j = 0; i < n; i++) {
+          let bit = n >> 1;
+          for (; j & bit; bit >>= 1) j ^= bit;
+          j ^= bit;
+          if (i < j) {
+            [re[i], re[j]] = [re[j], re[i]];
+            [im[i], im[j]] = [im[j], im[i]];
+          }
+        }
+        for (let len = 2; len <= n; len <<= 1) {
+          const ang = (-2 * Math.PI) / len;
+          const wr = Math.cos(ang);
+          const wi = Math.sin(ang);
+          const h = len >> 1;
+          for (let i = 0; i < n; i += len) {
+            let cr = 1;
+            let ci = 0;
+            for (let k = 0; k < h; k++) {
+              const a = i + k;
+              const b = a + h;
+              const vr = re[b] * cr - im[b] * ci;
+              const vi = re[b] * ci + im[b] * cr;
+              re[b] = re[a] - vr;
+              im[b] = im[a] - vi;
+              re[a] += vr;
+              im[a] += vi;
+              const t = cr * wr - ci * wi;
+              ci = cr * wi + ci * wr;
+              cr = t;
+            }
+          }
+        }
+      }
+
+      function analyse(buf) {
+        const L = buf.getChannelData(0);
+        const R = buf.getChannelData(1);
+        const n = L.length;
+        let peak = 0;
+        let sum = 0;
+        let dc = 0;
+        let nan = 0;
+        let diff = 0;
+        for (let i = 0; i < n; i++) {
+          const a = L[i];
+          const b = R[i];
+          if (!Number.isFinite(a) || !Number.isFinite(b)) {
+            nan++;
+            continue;
+          }
+          peak = Math.max(peak, Math.abs(a), Math.abs(b));
+          sum += a * a + b * b;
+          dc += a + b;
+          diff += (a - b) * (a - b);
+        }
+        const rms = Math.sqrt(sum / (2 * n));
+        const N = 4096;
+        const mag = new Float64Array(N / 2);
+        const re = new Float64Array(N);
+        const im = new Float64Array(N);
+        let frames = 0;
+        for (let s = Math.floor(n * 0.1); s + N <= n; s += N) {
+          for (let i = 0; i < N; i++) {
+            re[i] = (L[s + i] + R[s + i]) * 0.5 * (0.5 - 0.5 * Math.cos((2 * Math.PI * i) / N));
+            im[i] = 0;
+          }
+          fft(re, im);
+          for (let i = 0; i < N / 2; i++) mag[i] += re[i] * re[i] + im[i] * im[i];
+          frames++;
+        }
+        let tot = 0;
+        let cen = 0;
+        let low = 0;
+        let mid = 0;
+        let high = 0;
+        const hz = buf.sampleRate / N;
+        for (let i = 1; i < N / 2; i++) {
+          const f = i * hz;
+          const p = mag[i];
+          tot += p;
+          cen += p * f;
+          if (f < 300) low += p;
+          else if (f < 2000) mid += p;
+          else high += p;
+        }
+        const r = (v) => Math.round(v * 1000) / 1000;
+        return {
+          peakDb: r(db(peak)),
+          rmsDb: r(db(rms)),
+          dc: r(dc / (2 * n)),
+          nan,
+          width: r(Math.sqrt(diff / (2 * n)) / (rms || 1)),
+          centroidHz: Math.round(cen / (tot || 1)),
+          low: r(low / (tot || 1)),
+          mid: r(mid / (tot || 1)),
+          high: r(high / (tot || 1)),
+        };
+      }
+
+      const params = new URLSearchParams(location.search);
+      const seconds = Number(params.get('seconds') || 14);
+      const only = params.get('scene');
+      const out = document.getElementById('out');
+      const result = { seconds, scenes: {}, errors: [] };
+      try {
+        for (const sc of SCENES) {
+          if (only && sc.id !== only) continue;
+          const t0 = performance.now();
+          const full = await renderOffline({ scene: sc.id, seconds });
+          const entry = { mix: analyse(full.buffer), layers: {} };
+          for (const l of LAYERS) {
+            const lv = sc.audio.layers[l.id] || 0;
+            if (lv <= 0) continue;
+            const levels = {};
+            for (const k of LAYERS) levels[k.id] = k.id === l.id ? lv : 0;
+            const one = await renderOffline({ scene: sc.id, seconds, levels });
+            entry.layers[l.id] = analyse(one.buffer);
+          }
+          entry.renderMs = Math.round(performance.now() - t0);
+          result.scenes[sc.id] = entry;
+          out.textContent = JSON.stringify(result, null, 1);
+        }
+      } catch (e) {
+        result.errors.push(String((e && e.stack) || e));
+        out.textContent = JSON.stringify(result, null, 1);
+      }
+      window.__result = result;
+      document.title = 'done';
+    </script>
+  </body>
+</html>

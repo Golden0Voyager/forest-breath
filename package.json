@@ -1,0 +1,19 @@
+{
+  "name": "forest-breath",
+  "private": true,
+  "version": "1.0.0",
+  "description": "林间静听 — 一个用 Three.js 与 Web Audio 实时合成的森林冥想空间",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build && node scripts/standalone.mjs",
+    "preview": "vite preview",
+    "check": "node scripts/check.mjs"
+  },
+  "dependencies": {
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "vite": "^8.4.5"
+  }
+}

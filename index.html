@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0c1410" />
+    <meta name="description" content="林间静听：一个用 Three.js 与实时合成声音构成的森林冥想空间。" />
+    <title>林间静听 · 森林冥想</title>
+  </head>
+  <body>
+    <canvas id="scene" aria-label="森林场景，可拖动环顾四周，轻点树木会有落叶与颂钵"></canvas>
+    <div class="vignette" aria-hidden="true"></div>
+
+    <div id="ui" class="ui" hidden>
+      <header class="brand">
+        <span class="brand-mark">林间静听</span>
+        <h1 id="scene-name" class="scene-name"></h1>
+        <p id="scene-sub" class="scene-sub"></p>
+      </header>
+
+      <div id="breath" class="breath" hidden>
+        <span id="breath-text" class="breath-text"></span>
+        <span id="breath-count" class="breath-count"></span>
+      </div>
+
+      <div id="timer" class="timer" hidden>剩余 <b id="timer-left">00:00</b></div>
+
+      <nav id="dock" class="dock" aria-label="森林场景"></nav>
+
+      <div class="toolbar" role="toolbar" aria-label="控制">
+        <button id="btn-play" class="tool" type="button">暂停</button>
+        <button id="btn-breath" class="tool" type="button" aria-haspopup="true" aria-expanded="false">呼吸引导</button>
+        <button id="btn-timer" class="tool" type="button" aria-haspopup="true" aria-expanded="false">定时</button>
+        <button id="btn-sound" class="tool" type="button" aria-haspopup="true" aria-expanded="false">声音</button>
+        <button id="btn-full" class="tool" type="button">全屏</button>
+        <button id="btn-hide" class="tool" type="button">隐藏界面</button>
+      </div>
+
+      <div id="pop-breath" class="pop" role="menu" aria-label="呼吸节奏" hidden></div>
+      <div id="pop-timer" class="pop" role="menu" aria-label="冥想时长" hidden></div>
+
+      <aside id="panel" class="panel" aria-label="声音" hidden>
+        <div class="panel-head">
+          <h2>声音</h2>
+          <button id="panel-close" class="icon" type="button" aria-label="收起">×</button>
+        </div>
+        <div id="sliders" class="sliders"></div>
+        <p class="panel-foot">轻点树木，听落叶与颂钵 · 拖动可环顾四周</p>
+      </aside>
+
+      <button id="btn-show" class="show" type="button">显示界面</button>
+    </div>
+
+    <section id="intro" class="intro" aria-labelledby="intro-title">
+      <div class="intro-card">
+        <p class="intro-kicker">森林冥想</p>
+        <h1 id="intro-title" class="intro-title">林间静听</h1>
+        <p class="intro-lead">走进一片会呼吸的森林。树叶随风沙沙作响，鸟鸣与溪流就在耳边；声音起伏时，树冠、光影与萤火也一起起伏。</p>
+        <div id="intro-scenes" class="intro-scenes" role="radiogroup" aria-label="选择一片森林"></div>
+        <button id="btn-start" class="start" type="button">进入森林</button>
+        <p id="intro-note" class="intro-note">建议佩戴耳机 · 声音为实时合成，无需联网</p>
+      </div>
+    </section>
+
+    <section id="end" class="end" hidden>
+      <div class="end-card">
+        <h2>冥想结束</h2>
+        <p>愿你带着这份宁静，回到日常。</p>
+        <div class="end-actions">
+          <button id="btn-again" class="start" type="button">再来一次</button>
+          <button id="btn-continue" class="ghost" type="button">继续聆听</button>
+        </div>
+      </div>
+    </section>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
