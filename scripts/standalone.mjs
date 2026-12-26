@@ -10,6 +10,26 @@ const dist = resolve(root, 'dist');
 let html = readFileSync(resolve(dist, 'index.html'), 'utf8');
 let inlined = 0;
 
+// 单文件里打包了 three.js：MIT 许可要求再分发时保留它的版权声明，
+// 而压缩器会丢掉源码里的 @license 注释，所以在这里把许可原文写进文件头部。
+const threeLicense = readFileSync(resolve(root, 'node_modules/three/LICENSE'), 'utf8').trim();
+if (threeLicense.includes('--')) {
+  console.error('three.js 的许可文本里出现了 "--"，不能安全地放进 HTML 注释');
+  process.exit(1);
+}
+const notice = `<!--
+  林间静听 (forest-breath) — MIT License, see LICENSE in the repository.
+  This file bundles three.js (https://threejs.org), licensed as follows:
+
+${threeLicense}
+-->
+`;
+if (!/^<!doctype html>/i.test(html)) {
+  console.error('dist/index.html 开头不是 <!doctype html>，无法写入许可声明');
+  process.exit(1);
+}
+html = html.replace(/^<!doctype html>[ \t]*\r?\n?/i, (m) => m + notice);
+
 // 用函数做替换，避免脚本里的 "$&" 之类被当成替换占位符
 html = html.replace(/<link\b[^>]*rel="stylesheet"[^>]*href="\.\/(assets\/[^"]+\.css)"[^>]*>/g, (_, href) => {
   inlined++;

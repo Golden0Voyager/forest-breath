@@ -4,8 +4,6 @@
 
 **在线体验（无需安装）:** https://golden0voyager.github.io/forest-breath/
 
-![竹林晨风](shots/final-bamboo.png)
-
 ## 快速开始
 
 ```bash
@@ -92,7 +90,6 @@ scripts/
   standalone.mjs        把构建产物合并成单文件
   check.mjs             配置自检
 tools/audio-test.html   音频离线渲染自检（开发服务器下打开）
-shots/                  验收过程中的截图，可以删除
 ```
 
 ## 说明与限制
@@ -101,3 +98,7 @@ shots/                  验收过程中的截图，可以删除
 - 所有声音都是实时合成的，不是录音；音色偏氛围，不追求写实。
 - 没有外部资源：树叶纹理、地形、混响都是程序生成的。
 - 音频自检：开发服务器下打开 `http://127.0.0.1:5173/tools/audio-test.html`，会离线渲染每片森林并报告各声部的电平、峰值与频谱。
+
+## 许可证
+
+MIT，见 [LICENSE](LICENSE)。单文件版里打包的 three.js 同样采用 MIT 许可，其版权声明已写在文件头部。
