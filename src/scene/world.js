@@ -418,53 +418,72 @@ export class World {
     return data;
   }
 
-  // 每场景只渲染一次的静态太阳阴影图；降级或中低画质不渲染，回退烘焙地面树影
+  // 每场景只渲染一次的静态太阳阴影图；降级/中低画质/RT 异常时安全回退烘焙地面树影，绝不向外抛异常
   _buildSunShadow() {
+    const sh = this.shared;
+    sh.uShadowMap.value = WHITE_RGBA;
     if (this.shadowRT) {
       this.shadowRT.dispose();
       this.shadowRT = null;
     }
-    if (this.tier !== 'high' || !this.q.shadows) {
-      this.shared.uShadowMap.value = WHITE_RGBA;
-      return;
-    }
-    const rt = createShadowTarget(SHADOW_MAP_SIZE);
-    const cam = makeShadowCamera(this.shared.uSunDir.value, SHADOW_CENTER, SHADOW_RADIUS);
-    const ss = new THREE.Scene();
-    const M = this.mats;
-    const f = this.forest;
-    const casters = [
-      [f.trunks, M.shadowSolid],
-      [f.leaves, M.shadowLeaf],
-      [f.clusters, M.shadowCluster],
-    ];
-    for (const [mesh, mat] of casters) {
-      if (!mesh.visible) continue;
-      if (mesh.geometry.isInstancedBufferGeometry && mesh.geometry.instanceCount === 0) continue;
-      const m = new THREE.Mesh(mesh.geometry, mat);
-      m.frustumCulled = false;
-      ss.add(m);
-    }
+    if (this.tier !== 'high' || !this.q.shadows) return;
 
     const r = this.renderer;
     const prevTarget = r.getRenderTarget();
     const prevClear = r.getClearColor(_clearCol).clone();
     const prevAlpha = r.getClearAlpha();
     const prevAuto = r.autoClear;
+    let rt = null;
+    const ss = new THREE.Scene();
+    let ok = false;
     try {
+      rt = createShadowTarget(SHADOW_MAP_SIZE);
+      const cam = makeShadowCamera(sh.uSunDir.value, SHADOW_CENTER, SHADOW_RADIUS);
+      const M = this.mats;
+      const f = this.forest;
+      const casters = [
+        [f.trunks, M.shadowSolid],
+        [f.leaves, M.shadowLeaf],
+        [f.clusters, M.shadowCluster],
+      ];
+      for (const [mesh, mat] of casters) {
+        if (!mesh.visible) continue;
+        if (mesh.geometry.isInstancedBufferGeometry && mesh.geometry.instanceCount === 0) continue;
+        const m = new THREE.Mesh(mesh.geometry, mat);
+        m.frustumCulled = false;
+        ss.add(m);
+      }
+
       r.autoClear = false;
       r.setRenderTarget(rt);
-      r.setClearColor(0xffffff, 1);
-      r.clear(true, true, false);
-      r.render(ss, cam);
+      const gl = r.getContext();
+      const fboOk = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+      if (fboOk) {
+        r.setClearColor(0xffffff, 1);
+        r.clear(true, true, false);
+        r.render(ss, cam);
+        ok = true;
+      }
+    } catch {
+      ok = false;
     } finally {
-      r.setRenderTarget(prevTarget);
-      r.setClearColor(prevClear, prevAlpha);
-      r.autoClear = prevAuto;
+      try {
+        r.setRenderTarget(prevTarget);
+        r.setClearColor(prevClear, prevAlpha);
+        r.autoClear = prevAuto;
+      } catch {
+        /* 渲染器已处于异常状态时忽略恢复失败 */
+      }
       ss.clear();
     }
 
-    const sh = this.shared;
+    if (!ok || !rt) {
+      if (rt) rt.dispose();
+      this.shadowRT = null;
+      sh.uShadowMap.value = WHITE_RGBA;
+      return;
+    }
+
     sh.uShadowMap.value = rt.texture;
     sh.uShadowMatrix.value.copy(makeShadowMatrix(sh.uSunDir.value, SHADOW_CENTER, SHADOW_RADIUS));
     sh.uShadowTexel.value = 1 / SHADOW_MAP_SIZE;
@@ -583,6 +602,8 @@ export class World {
     M.shadowLeaf.uniforms.uLeaf.value = tex;
     M.shadowLeaf.uniforms.uAspect.value = S.leaf.aspect;
     M.shadowCluster.uniforms.uLeaf.value = ctex;
+    M.shadowLeaf.uniforms.uTexSize.value = size;
+    M.shadowCluster.uniforms.uTexSize.value = size;
     const f = M.falling.uniforms;
     f.uLeaf.value = tex;
     f.uAspect.value = S.leaf.aspect;
