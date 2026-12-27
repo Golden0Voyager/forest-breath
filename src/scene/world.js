@@ -9,16 +9,27 @@ import { makeShared } from './glsl.js';
 import { createMaterials, createBirdMaterial, createRingMaterial } from './materials.js';
 import { leafTexture, clusterTexture, TEXTURE_SIZES } from './textures.js';
 import { leafGeometryData } from './leafgeo.js';
-import { groundShadowTexture, GROUND_SHADOW_SIZE, GROUND_SHADOW_RADIUS } from './shadows.js';
+import {
+  groundShadowTexture,
+  GROUND_SHADOW_SIZE,
+  GROUND_SHADOW_RADIUS,
+  SHADOW_MAP_SIZE,
+  SHADOW_RADIUS,
+  SHADOW_CENTER,
+  WHITE_RGBA,
+  makeShadowCamera,
+  makeShadowMatrix,
+  createShadowTarget,
+} from './shadows.js';
 import { buildForest, SPECIES } from './forest.js';
 import { groundY, creekX, WATER_LEVEL } from './terrain.js';
 import { mulberry32 } from '../audio/buffers.js';
 import { clamp, lerp } from '../util/math.js';
 
 export const QUALITY = {
-  low: { pixelRatio: 1, leaf: 0.45, grass: 0.4, rain: 0.5, bloom: false },
-  medium: { pixelRatio: 1.5, leaf: 0.75, grass: 0.7, rain: 0.8, bloom: true },
-  high: { pixelRatio: 2, leaf: 1, grass: 1, rain: 1, bloom: true },
+  low: { pixelRatio: 1, leaf: 0.45, grass: 0.4, rain: 0.5, bloom: false, shadows: false },
+  medium: { pixelRatio: 1.5, leaf: 0.75, grass: 0.7, rain: 0.8, bloom: true, shadows: false },
+  high: { pixelRatio: 2, leaf: 1, grass: 1, rain: 1, bloom: true, shadows: true },
 };
 
 const TAU = Math.PI * 2;
@@ -27,6 +38,7 @@ const MAX_FALL = 180;
 const RAIN_MAX = 3600;
 const _v = new THREE.Vector3();
 const _ndc = new THREE.Vector2();
+const _clearCol = new THREE.Color();
 
 function quad() {
   const g = new THREE.InstancedBufferGeometry();
@@ -72,6 +84,7 @@ export class World {
     this.q = { ...QUALITY[this.level] };
     this.baseWet = 0;
     this.groundShadowTex = null;
+    this.shadowRT = null;
 
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -401,7 +414,69 @@ export class World {
       },
       buildMs,
     };
+    this._buildSunShadow();
     return data;
+  }
+
+  // 每场景只渲染一次的静态太阳阴影图；降级或中低画质不渲染，回退烘焙地面树影
+  _buildSunShadow() {
+    if (this.shadowRT) {
+      this.shadowRT.dispose();
+      this.shadowRT = null;
+    }
+    if (this.tier !== 'high' || !this.q.shadows) {
+      this.shared.uShadowMap.value = WHITE_RGBA;
+      return;
+    }
+    const rt = createShadowTarget(SHADOW_MAP_SIZE);
+    const cam = makeShadowCamera(this.shared.uSunDir.value, SHADOW_CENTER, SHADOW_RADIUS);
+    const ss = new THREE.Scene();
+    const M = this.mats;
+    const f = this.forest;
+    const casters = [
+      [f.trunks, M.shadowSolid],
+      [f.leaves, M.shadowLeaf],
+      [f.clusters, M.shadowCluster],
+    ];
+    for (const [mesh, mat] of casters) {
+      if (!mesh.visible) continue;
+      if (mesh.geometry.isInstancedBufferGeometry && mesh.geometry.instanceCount === 0) continue;
+      const m = new THREE.Mesh(mesh.geometry, mat);
+      m.frustumCulled = false;
+      ss.add(m);
+    }
+
+    const r = this.renderer;
+    const prevTarget = r.getRenderTarget();
+    const prevClear = r.getClearColor(_clearCol).clone();
+    const prevAlpha = r.getClearAlpha();
+    const prevAuto = r.autoClear;
+    try {
+      r.autoClear = false;
+      r.setRenderTarget(rt);
+      r.setClearColor(0xffffff, 1);
+      r.clear(true, true, false);
+      r.render(ss, cam);
+    } finally {
+      r.setRenderTarget(prevTarget);
+      r.setClearColor(prevClear, prevAlpha);
+      r.autoClear = prevAuto;
+      ss.clear();
+    }
+
+    const sh = this.shared;
+    sh.uShadowMap.value = rt.texture;
+    sh.uShadowMatrix.value.copy(makeShadowMatrix(sh.uSunDir.value, SHADOW_CENTER, SHADOW_RADIUS));
+    sh.uShadowTexel.value = 1 / SHADOW_MAP_SIZE;
+    this.shadowRT = rt;
+  }
+
+  _applyShadowState() {
+    const sh = this.shared;
+    const real = this.tier === 'high' && this.q.shadows && !!this.shadowRT;
+    sh.uShadowOn.value = real ? 1 : 0;
+    sh.uGroundShadowAmt.value = real ? 0 : 1;
+    sh.uDappleAmt.value = real ? 0.35 : 1;
   }
 
   _layoutShafts(sunDir) {
@@ -504,6 +579,9 @@ export class World {
     M.leaf.uniforms.uTexSize.value = size;
     M.cluster.uniforms.uLeaf.value = ctex;
     M.cluster.uniforms.uTexSize.value = size;
+    M.shadowLeaf.uniforms.uLeaf.value = tex;
+    M.shadowLeaf.uniforms.uAspect.value = S.leaf.aspect;
+    M.shadowCluster.uniforms.uLeaf.value = ctex;
     const f = M.falling.uniforms;
     f.uLeaf.value = tex;
     f.uAspect.value = S.leaf.aspect;
@@ -548,8 +626,7 @@ export class World {
     this.groundShadowTex = groundShadowTexture(data.trees, sh.uSunDir.value, { size: GROUND_SHADOW_SIZE, radius: GROUND_SHADOW_RADIUS });
     sh.uGroundShadow.value = this.groundShadowTex;
     sh.uGroundShadowSize.value = GROUND_SHADOW_RADIUS * 2;
-    sh.uGroundShadowAmt.value = 1;
-    sh.uDappleAmt.value = 1;
+    this._applyShadowState();
   }
 
   // ---------- 来自声音引擎的事件 ----------
@@ -799,7 +876,8 @@ export class World {
     if (!this.autoQuality || this.time < 5 || avg < 1 / 24 || this._degrades >= 4) return;
     this._degrades++;
     const pr = Math.max(0.6, this.q.pixelRatio * 0.75);
-    this.q = { ...this.q, pixelRatio: pr, bloom: pr >= 1.5 };
+    this.q = { ...this.q, pixelRatio: pr, bloom: pr >= 1.5, shadows: false };
+    this._applyShadowState();
     this.resize();
   }
 
