@@ -395,7 +395,7 @@ function emitPineNeedles(B, rng, S, crown, site, level, sizeMul, hue, tree) {
 // 在一组叶簇锚点上铺 targetCount 张卡片：超出锚点数时在锚点周围错开半径放，避免共面重叠
 function emitCardsDense(B, rng, S, crown, sites, targetCount, size, aspect, kind, colorFn, tree) {
   const n = sites.length;
-  if (!n || targetCount <= 0) return;
+  if (!n) return;
   const count = Math.min(Math.max(1, Math.round(targetCount)), n * 4);
   for (let i = 0; i < count; i++) {
     const s = sites[(i * 7) % n];
