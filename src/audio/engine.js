@@ -8,14 +8,13 @@ import { LAYERS, sceneById } from '../config/scenes.js';
 import { mulberry32, noiseBuffer, smoothRandomBuffer, grainBuffer, impulseResponse } from './buffers.js';
 import { WindLayer, LeavesLayer, RainLayer, StreamLayer, InsectsLayer, PadLayer, LEAF_VOICES } from './layers.js';
 import { birdCall, frogCroak, bowlStrike, bambooKnock, rainDrip, thunderRumble, breathCue } from './voices.js';
+import { clamp, smooth } from '../util/math.js';
 
 // 各层总线增益：把各层响度拉齐（数值由离线渲染实测校准）
 const LAYER_GAIN = { leaves: 1.5, wind: 1.0, rain: 1.0, stream: 0.85, birds: 0.5, insects: 0.28, bowl: 1.0 };
 // 各层送入混响的量
 const REVERB_SEND = { leaves: 0.12, wind: 0.05, rain: 0.1, stream: 0.15, birds: 0.5, insects: 0.28, bowl: 0.65 };
 
-const clamp01 = (v) => Math.min(1, Math.max(0, v));
-const smooth = (x) => x * x * (3 - 2 * x);
 const _fwd = { x: 0, y: 0, z: -1 };
 const _up = { x: 0, y: 1, z: 0 };
 
@@ -220,12 +219,7 @@ export class AudioEngine {
       if (x <= 0) continue;
       g += b.amp * (x < b.rise ? smooth(x / b.rise) : Math.exp(-(x - b.rise) / b.fall));
     }
-    return clamp01(g);
-  }
-
-  /** 某一声部当前的音量（0–1）：就是用户滑块的值，场景预设只决定滑块的初始位置。 */
-  effective(id) {
-    return this.levels[id];
+    return clamp(g, 0, 1);
   }
 
   setScene(id, { instant = false } = {}) {
@@ -254,18 +248,18 @@ export class AudioEngine {
 
   setLayer(id, v) {
     if (!(id in this.levels)) return;
-    this.levels[id] = clamp01(v);
+    this.levels[id] = clamp(v, 0, 1);
     if (this.started) this._applyLayerGains(0.25);
     this._syncVis();
   }
 
   setMaster(v) {
-    this.master = clamp01(v);
+    this.master = clamp(v, 0, 1);
     if (this.started) this.masterGain.gain.setTargetAtTime(this.master, this.ctx.currentTime, 0.15);
   }
 
   setWind(v) {
-    this.wind = clamp01(v);
+    this.wind = clamp(v, 0, 1);
     this._syncVis();
   }
 
@@ -339,20 +333,20 @@ export class AudioEngine {
       return 11 + rng() * 15;
     });
 
-    if (this.effective('leaves') > 0.02 && this.voice.knock) {
+    if (this.levels.leaves > 0.02 && this.voice.knock) {
       this._run('knock', from, to, (t) => {
         const g = this.gustAt(t) * windK;
         if (g > 0.12) bambooKnock(this, t, this._around(4, 16, 0.5, 9), rng, 0.35 + 0.65 * g);
         return this._exp(0.12 + 2.4 * Math.pow(g, 1.5));
       });
     }
-    if (this.effective('birds') > 0.02) {
+    if (this.levels.birds > 0.02) {
       this._run('bird', from, to, (t) => {
         this._bird(t);
         return this._exp(1 / a.birdEvery);
       });
     }
-    const rain = this.effective('rain');
+    const rain = this.levels.rain;
     if (rain > 0.02) {
       this._run('drip', from, to, (t) => {
         rainDrip(this, t, this._around(1.5, 9, 0, 3), rng, 0.4 + rng() * 0.6);
@@ -365,7 +359,7 @@ export class AudioEngine {
         });
       }
     }
-    if (this.effective('insects') > 0.02) {
+    if (this.levels.insects > 0.02) {
       this.insectsL.schedule(from, to);
       if (a.frogs) {
         this._run('frog', from, to, (t) => {
@@ -374,7 +368,7 @@ export class AudioEngine {
         });
       }
     }
-    if (this.effective('bowl') > 0.02) {
+    if (this.levels.bowl > 0.02) {
       this._run('bowl', from, to, (t) => {
         // 自动敲响的颂钵固定在呼吸光球的位置：光环从画面中央扩散开
         bowlStrike(this, t, { x: (rng() - 0.5) * 0.5, y: 1.45, z: -4.5 }, a.bowlNote, 0.75);
@@ -388,8 +382,7 @@ export class AudioEngine {
     this.gust = g;
     this.windL.apply(t, g, this.gustAt(t + 1.7), this.wind, tc);
     this.leavesL.apply(t, g, this.wind, this.voice, tc);
-    this.rainL.apply(t, this.effective('rain'), tc);
-    this.streamL.apply(t, this.effective('stream'), tc);
+    this.rainL.apply(t, this.levels.rain, tc);
   }
 
   _tick() {
@@ -407,11 +400,11 @@ export class AudioEngine {
     const v = this.vis;
     v.gust = this.gust;
     v.wind = this.wind;
-    v.rain = this.effective('rain');
-    v.insects = this.effective('insects');
-    v.leaves = this.effective('leaves');
-    v.birds = this.effective('birds');
-    v.stream = this.effective('stream');
+    v.rain = this.levels.rain;
+    v.insects = this.levels.insects;
+    v.leaves = this.levels.leaves;
+    v.birds = this.levels.birds;
+    v.stream = this.levels.stream;
   }
 
   /** 每帧调用：更新听者（声像随视线转动）与电平。 */
