@@ -3,7 +3,7 @@
 // 所以"听到一阵风"和"看到树冠起伏"是同一个量。
 
 import * as THREE from 'three';
-import { WHITE_SHADOW, GROUND_SHADOW_RADIUS } from './shadows.js';
+import { WHITE_SHADOW, WHITE_RGBA, GROUND_SHADOW_RADIUS, SHADOW_MAP_SIZE, UNPACK_DEPTH_GLSL } from './shadows.js';
 
 export function makeShared() {
   return {
@@ -31,6 +31,12 @@ export function makeShared() {
     uGroundShadowAmt: { value: 1 },
     uGroundShadowSize: { value: 2 * GROUND_SHADOW_RADIUS },
     uDappleAmt: { value: 1 },
+    uShadowMap: { value: WHITE_RGBA },
+    uShadowMatrix: { value: new THREE.Matrix4() },
+    uShadowTexel: { value: 1 / SHADOW_MAP_SIZE },
+    uShadowOn: { value: 0 },
+    uShadowAmount: { value: 0.72 },
+    uShadowBias: { value: 0.0015 },
   };
 }
 
@@ -59,6 +65,12 @@ uniform sampler2D uGroundShadow;
 uniform float uGroundShadowAmt;
 uniform float uGroundShadowSize;
 uniform float uDappleAmt;
+uniform sampler2D uShadowMap;
+uniform mat4 uShadowMatrix;
+uniform float uShadowTexel;
+uniform float uShadowOn;
+uniform float uShadowAmount;
+uniform float uShadowBias;
 
 float hash12(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -165,6 +177,24 @@ float ripple(vec2 p, float t) {
     }
   }
   return acc;
+}
+
+${UNPACK_DEPTH_GLSL}
+// 静态太阳阴影（每场景只渲染一次）：uShadowOn=0 时不采样，3x3 PCF 柔化边缘
+float sunShadow(vec3 worldPos) {
+  if (uShadowOn < 0.5) return 1.0;
+  vec4 sc4 = uShadowMatrix * vec4(worldPos, 1.0);
+  vec3 sc = sc4.xyz / sc4.w;
+  if (sc.x < 0.0 || sc.x > 1.0 || sc.y < 0.0 || sc.y > 1.0 || sc.z > 1.0) return 1.0;
+  float lit = 0.0;
+  for (int j = -1; j <= 1; j++) {
+    for (int i = -1; i <= 1; i++) {
+      vec2 uv = sc.xy + vec2(float(i), float(j)) * uShadowTexel;
+      float d = unpackDepth(texture2D(uShadowMap, uv));
+      lit += step(sc.z - uShadowBias, d);
+    }
+  }
+  return mix(1.0 - uShadowAmount, 1.0, lit / 9.0);
 }
 
 float creekX(float z) {
