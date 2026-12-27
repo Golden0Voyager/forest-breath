@@ -477,6 +477,7 @@ export class World {
     sh.uShadowOn.value = real ? 1 : 0;
     sh.uGroundShadowAmt.value = real ? 0 : 1;
     sh.uDappleAmt.value = real ? 0.35 : 1;
+    sh.uShadowAmount.value = real ? 0.85 : 0.72;
   }
 
   _layoutShafts(sunDir) {
