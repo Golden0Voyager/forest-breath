@@ -10,33 +10,41 @@ const LEAF_FRAG = /* glsl */ `
 ${COMMON}
 uniform sampler2D uLeaf;
 uniform float uAlphaTest;
+uniform float uTexSize;
+uniform float uSheen;
+uniform float uWet;
 varying vec2 vUv;
 varying vec3 vColor;
 varying vec3 vWorld;
 varying vec3 vNormal;
-varying float vDepth;
+varying float vAO;
 varying float vTrans;
+varying float vShadowRecv;
 void main() {
   vec4 tex = texture2D(uLeaf, vUv);
   // 远处的 mipmap 会把细叶"吃掉"，按 mip 级别补偿覆盖率
-  vec2 dx = dFdx(vUv * 512.0);
-  vec2 dy = dFdy(vUv * 512.0);
+  vec2 dx = dFdx(vUv * uTexSize);
+  vec2 dy = dFdy(vUv * uTexSize);
   float lod = max(0.0, 0.5 * log2(max(dot(dx, dx), dot(dy, dy))));
-  float a = tex.a * (1.0 + lod * 0.45);
+  float a = tex.a * (1.0 + min(lod, 6.0) * 0.12);
   float edge = clamp((a - uAlphaTest) / max(fwidth(a), 1e-4) + 0.5, 0.0, 1.0);
   if (edge < 0.02) discard;
   vec3 N = normalize(vNormal);
   vec3 V = normalize(cameraPosition - vWorld);
   if (dot(N, V) < 0.0) N = -N;
   float ndl = dot(N, uSunDir);
-  float diff = max(ndl, 0.0) * 0.65 + (ndl * 0.5 + 0.5) * 0.35;
+  float wrap = ndl * 0.5 + 0.5;
   // 逆光时叶片透亮
   float back = pow(max(dot(-V, uSunDir), 0.0), 3.0);
-  float trans = (max(-ndl, 0.0) * 0.5 + back * 0.9) * vTrans;
-  float ao = mix(1.0, 0.42, vDepth);
+  float trans = (max(-ndl, 0.0) * 0.55 + back * 0.85) * vTrans;
+  float ao = mix(0.35, 1.0, vAO);
   vec3 base = vColor * tex.rgb;
-  vec3 lit = base * (hemi(N) * ao + uSunColor * diff * mix(0.45, 1.0, 1.0 - vDepth));
-  lit += base * uSunColor * trans * vec3(1.15, 1.08, 0.6) * 0.5 * ao;
+  base *= 1.0 - 0.18 * uWet * uWet;
+  vec3 lit = base * (hemi(N) * ao + uSunColor * (max(ndl, 0.0) * 0.65 + wrap * 0.35) * mix(0.4, 1.0, vAO));
+  lit += base * uSunColor * trans * vec3(1.15, 1.08, 0.6) * 0.55 * ao;
+  vec3 H = normalize(uSunDir + V);
+  float spec = pow(max(dot(N, H), 0.0), 28.0) * uSheen * (0.35 + uWet * 1.1);
+  lit += uSunColor * spec * 0.35 * ao;
   lit = applyFog(lit, vWorld);
   gl_FragColor = vec4(lit, edge);
   ${OUTPUT}
@@ -55,8 +63,9 @@ varying vec2 vUv;
 varying vec3 vColor;
 varying vec3 vWorld;
 varying vec3 vNormal;
-varying float vDepth;
+varying float vAO;
 varying float vTrans;
+varying float vShadowRecv;
 void main() {
   float size = aParams.x;
   float ph = aParams.y;
@@ -72,16 +81,58 @@ void main() {
   vec3 n1 = -t * sin(a1) + n * cos(a1);
   vec3 b2 = b * cos(a2) + n1 * sin(a2);
   vec3 n2 = -b * sin(a2) + n1 * cos(a2);
-  vec3 world = aCenter + t1 * (position.x * size) + b2 * (position.y * size * uAspect);
+  vec3 world = aCenter + t1 * (position.x * size) + b2 * (position.y * size * uAspect) + n2 * (position.z * size);
   world += swayOffset(aTree.xyz, aCenter.y, aTree.w);
   world += vec3(sin(uTime * 6.1 + ph * 31.0), cos(uTime * 4.7 + ph * 13.0), sin(uTime * 5.3 + ph * 7.0)) * 0.025 * strength;
   vUv = uv;
   vColor = aColor;
   vWorld = world;
-  vNormal = n2;
-  vDepth = aParams.z;
-  // 平躺在地上的落叶（柔韧度为 0）不该有逆光透亮
+  vNormal = normalize(t1 * normal.x + b2 * normal.y + n2 * normal.z);
+  vAO = aParams.z;
+  // 平躺在地上的落叶（柔韧度为 0）不该有逆光透亮，也不接收实时阴影
   vTrans = step(0.01, flex);
+  vShadowRecv = step(0.01, flex);
+  gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
+}`;
+
+// 叶簇卡片：整张卡片贴一整簇叶子的纹理，带轻微簇颤动与树摆
+const CLUSTER_VERT = /* glsl */ `
+${COMMON}
+attribute vec3 aCenter;
+attribute vec3 aNormal;
+attribute vec3 aAxis;
+attribute vec4 aParams;
+attribute vec3 aColor;
+attribute vec4 aTree;
+attribute float aKind;
+varying vec2 vUv;
+varying vec3 vColor;
+varying vec3 vWorld;
+varying vec3 vNormal;
+varying float vAO;
+varying float vTrans;
+varying float vShadowRecv;
+void main() {
+  float size = aParams.x;
+  float aspect = aParams.y;
+  float ph = aParams.z;
+  vec3 n = normalize(aNormal);
+  vec3 b = normalize(aAxis - n * dot(n, aAxis) + vec3(1e-4));
+  vec3 t = cross(b, n);
+  // 绕簇主轴的簇颤动
+  float a1 = sin(uTime * (1.6 + ph) + ph * 30.0) * 0.12 * windStrength();
+  vec3 t1 = t * cos(a1) + n * sin(a1);
+  vec3 n2 = n * cos(a1) - t * sin(a1);
+  vec3 b2 = normalize(b + t1 * sin(uTime * 1.3 + ph * 19.0) * 0.08 * windStrength());
+  vec3 world = aCenter + t1 * (position.x * size) + b2 * (position.y * size * aspect) + n2 * (position.z * size * 0.4);
+  world += swayOffset(aTree.xyz, aCenter.y, aTree.w);
+  vUv = uv;
+  vColor = aColor;
+  vWorld = world;
+  vNormal = normalize(n2);
+  vAO = aParams.w;
+  vTrans = 1.0;
+  vShadowRecv = 1.0;
   gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
 }`;
 
@@ -103,8 +154,9 @@ varying vec2 vUv;
 varying vec3 vColor;
 varying vec3 vWorld;
 varying vec3 vNormal;
-varying float vDepth;
+varying float vAO;
 varying float vTrans;
+varying float vShadowRecv;
 void main() {
   float speed = uFallSpeed * (0.7 + 0.6 * aSeed.w);
   vec3 center;
@@ -139,16 +191,17 @@ void main() {
   vec3 n = normalize(vec3(sin(spin), 0.4 * cos(spin * 0.7), cos(spin)));
   vec3 b = normalize(cross(n, vec3(0.3, 1.0, 0.2)) + vec3(1e-4));
   vec3 t = cross(b, n);
-  vec3 world = center + (t * position.x + b * position.y * uAspect) * uFallSize;
+  vec3 world = center + (t * position.x + b * position.y * uAspect + n * position.z) * uFallSize;
   // 飘到镜头跟前时缩小消失，避免一片叶子糊住画面
   world = center + (world - center) * smoothstep(0.7, 1.9, length(center - cameraPosition));
   if (visible < 0.5) world = vec3(0.0, -1000.0, 0.0);
   vUv = uv;
   vColor = aColor;
   vWorld = world;
-  vNormal = n;
-  vDepth = 0.0;
+  vNormal = normalize(t * normal.x + b * normal.y + n * normal.z);
+  vAO = 0.85;
   vTrans = 0.6;
+  vShadowRecv = 0.0;
   gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
 }`;
 
@@ -156,18 +209,20 @@ const TRUNK_VERT = /* glsl */ `
 ${COMMON}
 attribute vec4 aTree;
 attribute vec2 aBark;
+attribute vec2 aFlow;
 varying vec3 vWorld;
 varying vec3 vNormal;
-varying vec2 vCircle;
+varying vec2 vUv;
+varying vec2 vFlow;
 varying float vSeed;
 void main() {
-  vec4 wp = instanceMatrix * vec4(position, 1.0);
-  wp.xyz += swayOffset(aTree.xyz, wp.y, aTree.w);
-  vWorld = wp.xyz;
-  vNormal = normalize(mat3(instanceMatrix) * normal);
-  vCircle = position.xz;
+  vec3 wp = position + swayOffset(aTree.xyz, position.y, aTree.w);
+  vWorld = wp;
+  vNormal = normalize(normal);
+  vUv = uv;
+  vFlow = aFlow;
   vSeed = aBark.x;
-  gl_Position = projectionMatrix * viewMatrix * wp;
+  gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
 }`;
 
 const TRUNK_FRAG = /* glsl */ `
@@ -178,7 +233,8 @@ uniform vec3 uBarkB;
 uniform vec3 uBarkC;
 varying vec3 vWorld;
 varying vec3 vNormal;
-varying vec2 vCircle;
+varying vec2 vUv;
+varying vec2 vFlow;
 varying float vSeed;
 // 沿圆周无缝的噪声
 float ring(vec2 c, float k, float y, float seed) {
@@ -186,7 +242,8 @@ float ring(vec2 c, float k, float y, float seed) {
 }
 void main() {
   vec3 N = normalize(vNormal);
-  float y = vWorld.y;
+  float y = vUv.y;
+  vec2 vCircle = vec2(cos(vUv.x * 6.2831853), sin(vUv.x * 6.2831853));
   float seed = vSeed;
   vec3 base;
   if (uBarkType < 0.5) {
@@ -630,8 +687,16 @@ export function createMaterials(shared) {
   });
 
   m.leaf = new THREE.ShaderMaterial({
-    uniforms: { ...shared, uLeaf: V(null), uAspect: V(1), uAlphaTest: V(0.36) },
+    uniforms: { ...shared, uLeaf: V(null), uAspect: V(1), uAlphaTest: V(0.36), uTexSize: V(512), uSheen: V(0.22), uWet: V(0) },
     vertexShader: LEAF_VERT,
+    fragmentShader: LEAF_FRAG,
+    side: THREE.DoubleSide,
+    alphaToCoverage: true,
+  });
+
+  m.cluster = new THREE.ShaderMaterial({
+    uniforms: { ...shared, uLeaf: V(null), uAspect: V(1), uAlphaTest: V(0.4), uTexSize: V(512), uSheen: V(0.2), uWet: V(0) },
+    vertexShader: CLUSTER_VERT,
     fragmentShader: LEAF_FRAG,
     side: THREE.DoubleSide,
     alphaToCoverage: true,
@@ -643,6 +708,9 @@ export function createMaterials(shared) {
       uLeaf: V(null),
       uAspect: V(1),
       uAlphaTest: V(0.36),
+      uTexSize: V(512),
+      uSheen: V(0.22),
+      uWet: V(0),
       uFallTop: V(11),
       uFallRange: V(11),
       uFallSpeed: V(0.6),
