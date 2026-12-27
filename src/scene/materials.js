@@ -2,6 +2,7 @@
 
 import * as THREE from 'three';
 import { COMMON, OUTPUT } from './glsl.js';
+import { PACK_DEPTH_GLSL } from './shadows.js';
 
 const V = (value) => ({ value });
 const col = (hex) => new THREE.Color(hex);
@@ -38,13 +39,14 @@ void main() {
   float back = pow(max(dot(-V, uSunDir), 0.0), 3.0);
   float trans = (max(-ndl, 0.0) * 0.55 + back * 0.85) * vTrans;
   float ao = mix(0.35, 1.0, vAO);
+  float sh = vShadowRecv > 0.5 ? sunShadow(vWorld) : 1.0;
   vec3 base = vColor * tex.rgb;
   base *= 1.0 - 0.18 * uWet * uWet;
-  vec3 lit = base * (hemi(N) * ao + uSunColor * (max(ndl, 0.0) * 0.65 + wrap * 0.35) * mix(0.4, 1.0, vAO));
-  lit += base * uSunColor * trans * vec3(1.15, 1.08, 0.6) * 0.55 * ao;
+  vec3 lit = base * (hemi(N) * ao + uSunColor * (max(ndl, 0.0) * 0.65 + wrap * 0.35) * mix(0.4, 1.0, vAO) * sh);
+  lit += base * uSunColor * trans * vec3(1.15, 1.08, 0.6) * 0.55 * ao * mix(0.4, 1.0, sh);
   vec3 H = normalize(uSunDir + V);
   float spec = pow(max(dot(N, H), 0.0), 28.0) * uSheen * (0.35 + uWet * 1.1);
-  lit += uSunColor * spec * 0.35 * ao;
+  lit += uSunColor * spec * 0.35 * ao * sh;
   lit = applyFog(lit, vWorld);
   gl_FragColor = vec4(lit, edge);
   ${OUTPUT}
@@ -277,7 +279,7 @@ void main() {
     base *= 0.85 + 0.3 * ring(vCircle, 50.0, y * 6.0, seed);
   }
   float ndl = max(dot(N, uSunDir), 0.0);
-  vec3 lit = base * (hemi(N) + uSunColor * ndl * mix(1.0, 0.5, uCanopy));
+  vec3 lit = base * (hemi(N) + uSunColor * ndl * mix(1.0, 0.5, uCanopy) * sunShadow(vWorld));
   lit = applyFog(lit, vWorld);
   gl_FragColor = vec4(lit, 1.0);
   ${OUTPUT}
@@ -322,7 +324,7 @@ void main() {
   shade = mix(shade, min(shade * 1.15 + 0.1, 1.3), path * 0.5);
   float wet = clamp(uWet + uRain * 0.45, 0.0, 1.0);
   base *= mix(1.0, 0.6, wet * (0.45 + 0.55 * path));
-  vec3 col = base * (hemi(vec3(0.0, 1.0, 0.0)) + uSunColor * max(uSunDir.y, 0.0) * shade);
+  vec3 col = base * (hemi(vec3(0.0, 1.0, 0.0)) + uSunColor * max(uSunDir.y, 0.0) * shade * sunShadow(vWorld));
   float rp = (ripple(p * 1.6, uTime) + ripple(p * 2.9 + 3.7, uTime * 1.13)) * uRain * (0.3 + 0.7 * path);
   col += uSkyColor * rp * 0.55;
   col = applyFog(col, vWorld);
@@ -349,7 +351,7 @@ void main() {
   // 仰角低的反射方向映出的是两岸的树（暗），仰角高的才是天空
   skyRef = mix(uFogColor * 0.42, skyRef, smoothstep(0.12, 0.5, R.y));
   vec3 col = mix(uWaterDeep, skyRef, fres);
-  col += uSunColor * pow(max(dot(R, uSunDir), 0.0), 180.0) * 3.0;
+  col += uSunColor * pow(max(dot(R, uSunDir), 0.0), 180.0) * 3.0 * sunShadow(vWorld);
   float spark = smoothstep(0.76, 0.86, n2) * (0.5 + 0.5 * sin(t * 6.0 + p.x * 20.0 + p.y * 13.0));
   col += uSkyColor * spark * 0.25;
   float rp = (ripple(p * 2.2, t) + ripple(p * 3.7 + 5.1, t * 1.2)) * uRain;
@@ -398,7 +400,7 @@ varying vec3 vWorld;
 varying float vH;
 void main() {
   vec3 col = vColor * mix(0.45, 1.15, vH);
-  col *= hemi(vec3(0.0, 1.0, 0.0)) + uSunColor * max(uSunDir.y, 0.0) * sunVis(vWorld.xz);
+  col *= hemi(vec3(0.0, 1.0, 0.0)) + uSunColor * max(uSunDir.y, 0.0) * sunVis(vWorld.xz) * sunShadow(vWorld);
   col = applyFog(col, vWorld);
   gl_FragColor = vec4(col, 1.0);
   ${OUTPUT}
@@ -643,6 +645,62 @@ void main() {
   ${OUTPUT}
 }`;
 
+// 静态阴影投射材质：枝干写深度，叶片与叶簇按纹理 alpha 裁切后写深度
+const SHADOW_SOLID_VERT = /* glsl */ `
+void main() {
+  gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(position, 1.0);
+}`;
+
+const SHADOW_SOLID_FRAG = /* glsl */ `
+${PACK_DEPTH_GLSL}
+void main() {
+  gl_FragColor = packDepth(gl_FragCoord.z);
+}`;
+
+const SHADOW_LEAF_VERT = /* glsl */ `
+attribute vec3 aCenter;
+attribute vec3 aNormal;
+attribute vec3 aAxis;
+attribute vec4 aParams;
+uniform float uAspect;
+varying vec2 vUv;
+void main() {
+  float size = aParams.x;
+  vec3 n = normalize(aNormal);
+  vec3 b = normalize(aAxis - n * dot(n, aAxis) + vec3(1e-4));
+  vec3 t = cross(b, n);
+  vec3 world = aCenter + t * (position.x * size) + b * (position.y * size * uAspect) + n * (position.z * size);
+  vUv = uv;
+  gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
+}`;
+
+const SHADOW_CLUSTER_VERT = /* glsl */ `
+attribute vec3 aCenter;
+attribute vec3 aNormal;
+attribute vec3 aAxis;
+attribute vec4 aParams;
+varying vec2 vUv;
+void main() {
+  float size = aParams.x;
+  float aspect = aParams.y;
+  vec3 n = normalize(aNormal);
+  vec3 b = normalize(aAxis - n * dot(n, aAxis) + vec3(1e-4));
+  vec3 t = cross(b, n);
+  vec3 world = aCenter + t * (position.x * size) + b * (position.y * size * aspect) + n * (position.z * size * 0.4);
+  vUv = uv;
+  gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
+}`;
+
+const SHADOW_ALPHA_FRAG = /* glsl */ `
+${PACK_DEPTH_GLSL}
+uniform sampler2D uLeaf;
+uniform float uAlphaTest;
+varying vec2 vUv;
+void main() {
+  if (texture2D(uLeaf, vUv).a < uAlphaTest) discard;
+  gl_FragColor = packDepth(gl_FragCoord.z);
+}`;
+
 export function createMaterials(shared) {
   const additive = { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending };
   const m = {};
@@ -771,6 +829,27 @@ export function createMaterials(shared) {
     vertexShader: POINTS_VERT,
     fragmentShader: POINTS_FRAG,
     ...additive,
+  });
+
+  m.shadowSolid = new THREE.ShaderMaterial({
+    uniforms: {},
+    vertexShader: SHADOW_SOLID_VERT,
+    fragmentShader: SHADOW_SOLID_FRAG,
+    side: THREE.DoubleSide,
+  });
+
+  m.shadowLeaf = new THREE.ShaderMaterial({
+    uniforms: { uLeaf: V(null), uAspect: V(1), uAlphaTest: V(0.36) },
+    vertexShader: SHADOW_LEAF_VERT,
+    fragmentShader: SHADOW_ALPHA_FRAG,
+    side: THREE.DoubleSide,
+  });
+
+  m.shadowCluster = new THREE.ShaderMaterial({
+    uniforms: { uLeaf: V(null), uAlphaTest: V(0.4) },
+    vertexShader: SHADOW_CLUSTER_VERT,
+    fragmentShader: SHADOW_ALPHA_FRAG,
+    side: THREE.DoubleSide,
   });
 
   return m;
