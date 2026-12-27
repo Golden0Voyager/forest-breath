@@ -2,6 +2,7 @@
 // 每个事件都会通过 eng.emit 通知画面，让声音与视觉落在同一处。
 
 import { gain, biquad } from './layers.js';
+import { clamp } from '../util/math.js';
 
 /** birdCall 支持的鸟鸣音色，供配置自检使用。 */
 export const BIRD_VOICES = ['warbler', 'tit', 'trill', 'flute', 'cuckoo', 'owl', 'chirp'];
@@ -40,8 +41,6 @@ function movePanner(pan, from, to, t0, t1) {
     pan.setPosition(from.x, from.y, from.z);
   }
 }
-
-const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 /** 鸟鸣：一支振荡器上排好一串音符，声像沿飞行路径移动。 */
 export function birdCall(eng, t0, species, from, to, rng) {

@@ -3,9 +3,9 @@
 
 import { mulberry32 } from '../audio/buffers.js';
 import { groundY, creekX } from './terrain.js';
+import { lerp } from '../util/math.js';
 
 const TAU = Math.PI * 2;
-const lerp = (a, b, t) => a + (b - a) * t;
 
 export const SPECIES = {
   bamboo: {

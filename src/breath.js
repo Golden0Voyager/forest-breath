@@ -1,7 +1,7 @@
 // 呼吸引导：吸气 → 屏息 → 呼气的循环。
 // 相位切换时回调，由 main.js 触发声音提示与文字。
 
-const smooth = (x) => x * x * (3 - 2 * x);
+import { smooth } from './util/math.js';
 
 export const PHASE_NAMES = { in: '吸气', hold: '屏息', out: '呼气' };
 
