@@ -318,7 +318,7 @@ void main() {
   vec3 bed = uPath * (0.8 + 0.4 * n3);
   bed = mix(bed, bed * 1.35, smoothstep(0.6, 0.8, vnoise(p * 6.5)) * 0.6);
   base = mix(base, bed, path * 0.88);
-  float shade = dapple(p);
+  float shade = sunVis(p);
   shade = mix(shade, min(shade * 1.15 + 0.1, 1.3), path * 0.5);
   float wet = clamp(uWet + uRain * 0.45, 0.0, 1.0);
   base *= mix(1.0, 0.6, wet * (0.45 + 0.55 * path));
@@ -398,7 +398,7 @@ varying vec3 vWorld;
 varying float vH;
 void main() {
   vec3 col = vColor * mix(0.45, 1.15, vH);
-  col *= hemi(vec3(0.0, 1.0, 0.0)) + uSunColor * max(uSunDir.y, 0.0) * dapple(vWorld.xz);
+  col *= hemi(vec3(0.0, 1.0, 0.0)) + uSunColor * max(uSunDir.y, 0.0) * sunVis(vWorld.xz);
   col = applyFog(col, vWorld);
   gl_FragColor = vec4(col, 1.0);
   ${OUTPUT}
