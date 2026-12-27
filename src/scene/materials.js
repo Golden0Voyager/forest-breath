@@ -233,53 +233,93 @@ uniform float uBarkType;
 uniform vec3 uBarkA;
 uniform vec3 uBarkB;
 uniform vec3 uBarkC;
+uniform float uWet;
 varying vec3 vWorld;
 varying vec3 vNormal;
 varying vec2 vUv;
 varying vec2 vFlow;
 varying float vSeed;
-// 沿圆周无缝的噪声
-float ring(vec2 c, float k, float y, float seed) {
-  return 0.5 * vnoise(vec2(c.x * k + seed * 7.0, y)) + 0.5 * vnoise(vec2(c.y * k + seed * 13.0 + 40.0, y));
+// 沿圆周无缝的噪声：u 绕周 [0,1]，v 沿枝弧长（米）
+float ring(float u, float k, float v, float seed) {
+  vec2 c = vec2(cos(u * 6.2831853), sin(u * 6.2831853));
+  return 0.5 * vnoise(vec2(c.x * k + seed * 7.0, v)) + 0.5 * vnoise(vec2(c.y * k + seed * 13.0 + 40.0, v));
 }
 void main() {
   vec3 N = normalize(vNormal);
+  float u = vUv.x;
   float y = vUv.y;
-  vec2 vCircle = vec2(cos(vUv.x * 6.2831853), sin(vUv.x * 6.2831853));
   float seed = vSeed;
   vec3 base;
+  float h = 0.5;
+  float bumpScale = 0.02;
   if (uBarkType < 0.5) {
-    // 竹：翠绿，竹节处一道深色环与浅色粉环
-    float node = fract(y * 2.4 + seed * 5.0);
+    // 竹：翠绿，竹节处一道深色环与浅色粉环，粉环隆起、节沟下凹
+    float node = fract(y * 1.8 + seed * 5.0);
     float d = min(node, 1.0 - node);
-    base = mix(uBarkA, uBarkB, seed) * (0.9 + 0.2 * ring(vCircle, 18.0, y * 1.5, seed));
-    base = mix(base, uBarkC, 1.0 - smoothstep(0.0, 0.035, d));
-    base = mix(base, uBarkB * 1.25, smoothstep(0.035, 0.06, d) * (1.0 - smoothstep(0.08, 0.2, d)) * 0.6);
+    float groove = 1.0 - smoothstep(0.0, 0.032, d);
+    float powder = smoothstep(0.025, 0.05, d) * (1.0 - smoothstep(0.065, 0.16, d));
+    float stria = ring(u, 18.0, y * 0.6, seed);
+    base = mix(uBarkA, uBarkB, seed) * (0.9 + 0.2 * stria);
+    base = mix(base, uBarkC, groove * 0.85);
+    base = mix(base, uBarkB * 1.25, powder * 0.65);
+    h = 0.5 + 0.14 * stria + 0.5 * powder - 0.45 * groove;
+    bumpScale = 0.012;
   } else if (uBarkType < 1.5) {
-    // 松：红褐色鳞片状树皮
-    float plate = smoothstep(0.3, 0.7, ring(vCircle, 7.0, y * 0.55, seed));
-    base = mix(uBarkC, mix(uBarkA, uBarkB, plate), 0.85);
-    base *= 0.8 + 0.4 * ring(vCircle, 40.0, y * 5.0, seed);
+    // 松：红褐色鳞片状树皮，片心高、裂隙低
+    float p1 = ring(u, 9.0, y * 2.2, seed);
+    float p2 = ring(u, 23.0, y * 5.0, seed + 0.4);
+    float plate = p1 * 0.75 + p2 * 0.25;
+    float crack = smoothstep(0.32, 0.5, plate);
+    base = mix(uBarkC, mix(uBarkA, uBarkB, smoothstep(0.45, 0.82, plate)), crack);
+    base *= 0.85 + 0.3 * ring(u, 40.0, y * 5.0, seed);
+    h = smoothstep(0.3, 0.62, plate);
   } else if (uBarkType < 2.5) {
-    // 枫：灰褐色纵向沟纹
-    float f = ring(vCircle, 16.0, y * 0.4, seed);
-    base = mix(uBarkC, mix(uBarkA, uBarkB, smoothstep(0.35, 0.7, f)), 0.9);
-    base *= 0.85 + 0.3 * ring(vCircle, 55.0, y * 6.0, seed);
+    // 枫：灰褐色纵向沟纹，沟底暗、棱上亮
+    float f = ring(u, 16.0, y * 0.4, seed);
+    float f2 = ring(u, 34.0, y * 1.1, seed + 0.7);
+    float fur = f * 0.7 + f2 * 0.3;
+    base = mix(uBarkC, mix(uBarkA, uBarkB, smoothstep(0.38, 0.68, fur)), smoothstep(0.25, 0.45, fur));
+    base *= 0.88 + 0.24 * ring(u, 55.0, y * 6.0, seed);
+    h = smoothstep(0.25, 0.7, fur);
+    bumpScale = 0.018;
   } else if (uBarkType < 3.5) {
     // 桦：白树皮 + 横向黑色皮孔 + 黑色斑痕
-    float marks = smoothstep(0.66, 0.74, ring(vCircle, 4.0, y * 14.0, seed));
-    float scar = smoothstep(0.68, 0.78, ring(vCircle, 2.2, y * 1.1, seed));
-    base = mix(uBarkA, uBarkB, ring(vCircle, 3.0, y * 0.8, seed));
-    base = mix(base, uBarkC, max(marks * 0.8, scar * 0.9));
+    float marks = smoothstep(0.66, 0.74, ring(u, 4.0, y * 14.0, seed));
+    float scar = smoothstep(0.66, 0.76, ring(u, 2.2, y * 1.1, seed));
+    base = mix(uBarkA, uBarkB, ring(u, 3.0, y * 0.8, seed));
+    base = mix(base, uBarkC, max(marks * 0.85, scar * 0.9));
+    h = 0.6 - marks * 0.3 - scar * 0.35 + 0.08 * ring(u, 20.0, y * 8.0, seed);
+    bumpScale = 0.006;
   } else {
-    // 阔叶：深褐 + 苔藓
-    base = mix(uBarkA, uBarkB, smoothstep(0.3, 0.75, ring(vCircle, 10.0, y * 0.5, seed)));
-    float moss = smoothstep(0.5, 0.72, ring(vCircle, 5.0, y * 0.9, seed + 0.3) + 0.25 * N.y);
+    // 阔叶：深褐 + 苔藓（偏上方与根区）+ 细纹
+    float b1 = ring(u, 10.0, y * 0.5, seed);
+    base = mix(uBarkA, uBarkB, smoothstep(0.3, 0.75, b1));
+    float moss = smoothstep(0.5, 0.72, ring(u, 5.0, y * 0.9, seed + 0.3) + 0.25 * N.y + 0.15 * vFlow.y);
     base = mix(base, uBarkC, moss * 0.75);
-    base *= 0.85 + 0.3 * ring(vCircle, 50.0, y * 6.0, seed);
+    base *= 0.85 + 0.3 * ring(u, 50.0, y * 6.0, seed);
+    h = 0.35 + 0.65 * b1;
   }
-  float ndl = max(dot(N, uSunDir), 0.0);
-  vec3 lit = base * (hemi(N) + uSunColor * ndl * mix(1.0, 0.5, uCanopy) * sunShadow(vWorld));
+
+  // Mikkelsen 表面梯度凹凸：与像素尺度无关，不随分辨率漂移
+  vec3 dpdx = dFdx(vWorld);
+  vec3 dpdy = dFdy(vWorld);
+  vec3 R1 = cross(dpdy, N);
+  vec3 R2 = cross(N, dpdx);
+  float det = dot(dpdx, R1);
+  vec3 grad = sign(det) * (dFdx(h) * R1 + dFdy(h) * R2);
+  vec3 bump = normalize(abs(det) * N - bumpScale * grad);
+
+  float wet = clamp(uWet, 0.0, 1.0);
+  base *= 1.0 - 0.2 * wet * wet;
+  float ao = 1.0 - 0.28 * vFlow.y;
+  ao *= mix(0.88, 1.0, smoothstep(0.0, 0.2, vFlow.x));
+
+  vec3 V = normalize(cameraPosition - vWorld);
+  float sh = sunShadow(vWorld);
+  vec3 lit = base * (hemi(bump) * ao + uSunColor * max(dot(bump, uSunDir), 0.0) * mix(1.0, 0.5, uCanopy) * sh);
+  lit += uSkyColor * pow(1.0 - max(dot(bump, V), 0.0), 3.0) * 0.16 * ao;
+  vec3 H = normalize(uSunDir + V);
+  lit += uSunColor * pow(max(dot(bump, H), 0.0), 32.0) * wet * 0.55 * sh;
   lit = applyFog(lit, vWorld);
   gl_FragColor = vec4(lit, 1.0);
   ${OUTPUT}
@@ -739,7 +779,7 @@ export function createMaterials(shared) {
   });
 
   m.trunk = new THREE.ShaderMaterial({
-    uniforms: { ...shared, uBarkType: V(0), uBarkA: V(col('#6d8c3a')), uBarkB: V(col('#9aa84c')), uBarkC: V(col('#3b4a22')) },
+    uniforms: { ...shared, uBarkType: V(0), uBarkA: V(col('#6d8c3a')), uBarkB: V(col('#9aa84c')), uBarkC: V(col('#3b4a22')), uWet: V(0) },
     vertexShader: TRUNK_VERT,
     fragmentShader: TRUNK_FRAG,
   });
