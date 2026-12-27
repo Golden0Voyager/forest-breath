@@ -189,7 +189,7 @@ float sunShadow(vec3 worldPos) {
   float lit = 0.0;
   for (int j = -1; j <= 1; j++) {
     for (int i = -1; i <= 1; i++) {
-      vec2 uv = sc.xy + vec2(float(i), float(j)) * uShadowTexel;
+      vec2 uv = sc.xy + vec2(float(i), float(j)) * uShadowTexel * 3.5;
       float d = unpackDepth(texture2D(uShadowMap, uv));
       lit += step(sc.z - uShadowBias, d);
     }
