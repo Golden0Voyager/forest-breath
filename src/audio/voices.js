@@ -3,6 +3,9 @@
 
 import { gain, biquad } from './layers.js';
 
+/** birdCall 支持的鸟鸣音色，供配置自检使用。 */
+export const BIRD_VOICES = ['warbler', 'tit', 'trill', 'flute', 'cuckoo', 'owl', 'chirp'];
+
 const WAVES = new WeakMap();
 function whistleWave(ctx) {
   let w = WAVES.get(ctx);
@@ -112,6 +115,11 @@ export function birdCall(eng, t0, species, from, to, rng) {
       note(base * 1.02, base * 0.95, 0.2, 0.55, 0.08);
       note(base * 0.98, base * 0.9, 0.42, 0.6);
       vibrato = 0.012;
+      break;
+    }
+    case 'chirp': {
+      const base = 3200 + rng() * 800;
+      note(base, base * 0.81, 0.09, 0.4);
       break;
     }
     default:

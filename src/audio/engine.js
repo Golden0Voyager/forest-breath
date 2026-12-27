@@ -54,14 +54,18 @@ export class AudioEngine {
     if (list) for (const fn of list) fn(data);
   }
 
-  /** 必须在用户手势（点击）里调用，浏览器才允许出声。 */
+  /** 必须在用户手势（点击）里调用，浏览器才允许出声。启动失败返回 false。 */
   start() {
-    if (this.started) return;
-    if (!this.ctx) {
-      const Ctx = window.AudioContext || window.webkitAudioContext;
-      this.ctx = new Ctx({ latencyHint: 'playback' });
+    if (this.started) return true;
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return false;
+    try {
+      if (!this.ctx) this.ctx = new Ctx({ latencyHint: 'playback' });
+      if (!this.offline && this.ctx.state === 'suspended') this.ctx.resume();
+    } catch (err) {
+      console.error(err);
+      return false;
     }
-    if (!this.offline && this.ctx.state === 'suspended') this.ctx.resume();
     this._build();
     this.started = true;
     if (!this.offline) {
@@ -69,6 +73,7 @@ export class AudioEngine {
       this._timer = setInterval(() => this._tick(), 250);
       this._tick();
     }
+    return true;
   }
 
   _build() {

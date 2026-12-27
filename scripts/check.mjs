@@ -2,10 +2,13 @@
 // 用法：npm run check
 
 import { SCENES, LAYERS, BREATH_PATTERNS } from '../src/config/scenes.js';
+import { SPECIES } from '../src/scene/forest.js';
+import { LEAF_VOICES } from '../src/audio/layers.js';
+import { BIRD_VOICES } from '../src/audio/voices.js';
 
 const errors = [];
 const ids = new Set();
-const VOICES = ['bamboo', 'pine', 'maple', 'birch', 'broadleaf'];
+const VOICES = Object.keys(LEAF_VOICES);
 
 for (const sc of SCENES) {
   if (ids.has(sc.id)) errors.push(`场景 id 重复：${sc.id}`);
@@ -18,10 +21,12 @@ for (const sc of SCENES) {
   }
   if (!VOICES.includes(a.leafVoice)) errors.push(`${sc.id} 的树叶音色未知：${a.leafVoice}`);
   if (!Array.isArray(a.birds) || a.birds.length === 0) errors.push(`${sc.id} 没有配置鸟鸣`);
+  else for (const b of a.birds) if (!BIRD_VOICES.includes(b)) errors.push(`${sc.id} 的鸟鸣音色未知：${b}`);
   if (!(a.wind >= 0 && a.wind <= 1)) errors.push(`${sc.id} 的风力预设越界：${a.wind}`);
   if (!(a.bowlNote > 60 && a.bowlNote < 800)) errors.push(`${sc.id} 的颂钵音高异常：${a.bowlNote}`);
 
   const v = sc.visual;
+  if (!SPECIES[v.species]) errors.push(`${sc.id} 的树种未知：${v.species}`);
   for (const k of ['sunDir', 'sky', 'fog', 'light', 'ground', 'grass', 'fall']) {
     if (!v[k]) errors.push(`${sc.id}.visual 缺少 ${k}`);
   }
