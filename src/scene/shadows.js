@@ -6,6 +6,72 @@ import * as THREE from 'three';
 export const GROUND_SHADOW_SIZE = 256;
 export const GROUND_SHADOW_RADIUS = 40;
 
+export const SHADOW_MAP_SIZE = 2048;
+export const SHADOW_RADIUS = 46;
+export const SHADOW_CENTER = [0, 6, 0];
+
+export const WHITE_RGBA = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, THREE.RGBAFormat);
+WHITE_RGBA.needsUpdate = true;
+
+// 24 位深度打包：把 [0,1] 深度分散到 RGBA 四个 8 位通道，避免深度缓冲精度不足与兼容性限制
+export const PACK_DEPTH_GLSL = /* glsl */ `
+vec4 packDepth(float depth) {
+  vec4 enc = fract(clamp(depth, 0.0, 0.999999) * vec4(1.0, 255.0, 65025.0, 16581375.0));
+  enc -= enc.yzww * vec4(1.0 / 255.0, 1.0 / 255.0, 1.0 / 255.0, 0.0);
+  return enc;
+}
+`;
+
+export const UNPACK_DEPTH_GLSL = /* glsl */ `
+float unpackDepth(vec4 c) {
+  return dot(c, vec4(1.0, 1.0 / 255.0, 1.0 / 65025.0, 1.0 / 16581375.0));
+}
+`;
+
+export function makeShadowCamera(sunDir, center = SHADOW_CENTER, radius = SHADOW_RADIUS) {
+  const sd = new THREE.Vector3(
+    Array.isArray(sunDir) ? sunDir[0] : sunDir.x,
+    Array.isArray(sunDir) ? sunDir[1] : sunDir.y,
+    Array.isArray(sunDir) ? sunDir[2] : sunDir.z,
+  );
+  if (sd.lengthSq() < 1e-6) sd.set(0, 1, 0);
+  sd.normalize();
+  const c = new THREE.Vector3(center[0], center[1], center[2]);
+  const cam = new THREE.OrthographicCamera(-radius, radius, radius, -radius, 0.1, 140);
+  cam.position.copy(c).addScaledVector(sd, 60);
+  if (Math.abs(sd.y) > 0.95) cam.up.set(1, 0, 0);
+  else cam.up.set(0, 1, 0);
+  cam.lookAt(c);
+  cam.updateMatrixWorld(true);
+  cam.updateProjectionMatrix();
+  return cam;
+}
+
+export function makeShadowMatrix(sunDir, center = SHADOW_CENTER, radius = SHADOW_RADIUS) {
+  const cam = makeShadowCamera(sunDir, center, radius);
+  const bias = new THREE.Matrix4().set(
+    0.5, 0, 0, 0.5,
+    0, 0.5, 0, 0.5,
+    0, 0, 0.5, 0.5,
+    0, 0, 0, 1,
+  );
+  return new THREE.Matrix4().multiply(bias).multiply(cam.projectionMatrix).multiply(cam.matrixWorldInverse);
+}
+
+export function createShadowTarget(size = SHADOW_MAP_SIZE) {
+  const rt = new THREE.WebGLRenderTarget(size, size, {
+    type: THREE.UnsignedByteType,
+    format: THREE.RGBAFormat,
+    minFilter: THREE.NearestFilter,
+    magFilter: THREE.NearestFilter,
+    generateMipmaps: false,
+    depthBuffer: true,
+    stencilBuffer: false,
+  });
+  rt.texture.colorSpace = THREE.NoColorSpace;
+  return rt;
+}
+
 const smoothstep = (a, b, x) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
