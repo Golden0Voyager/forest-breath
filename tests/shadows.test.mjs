@@ -1,6 +1,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { groundShadowData, GROUND_SHADOW_RADIUS } from '../src/scene/shadows.js';
+import * as THREE from 'three';
+import { groundShadowData, GROUND_SHADOW_RADIUS, makeShadowMatrix } from '../src/scene/shadows.js';
+
+test('makeShadowMatrix 把观察中心映射到阴影裁剪空间内', () => {
+  const m = makeShadowMatrix([0, 1, 0], [0, 6, 0], 46);
+  const p = new THREE.Vector3(0, 6, 0).applyMatrix4(m);
+  for (const c of [p.x, p.y, p.z]) assert.ok(c > 0 && c < 1);
+  const far = new THREE.Vector3(100, 6, 0).applyMatrix4(m);
+  assert.ok(far.x < 0 || far.x > 1);
+});
+
+test('makeShadowMatrix：更靠近太阳的点深度更小', () => {
+  const sun = new THREE.Vector3(0.3, 0.8, -0.52).normalize();
+  const m = makeShadowMatrix(sun, [0, 6, 0], 46);
+  const a = new THREE.Vector3(0, 0, 0).applyMatrix4(m);
+  const b = new THREE.Vector3(0, 12, 0).applyMatrix4(m);
+  assert.ok(b.z < a.z);
+});
 
 test('groundShadowData：无树全亮，树冠投影中心变暗，远角保持全亮', () => {
   const sun = [0, 1, 0];
