@@ -197,15 +197,16 @@ body.ui-hidden .ui > :not(.show) {
   margin-right: -0.5em;
   align-self: center;
   height: auto;
+  transform: translateY(-0.42em);
 }
 
 .breath-count {
-  margin-top: 2.4em;
   font-size: 14px;
   color: var(--ink-dim);
   font-variant-numeric: tabular-nums;
   align-self: center;
   height: auto;
+  transform: translateY(1.5em);
 }
 
 .dock {
