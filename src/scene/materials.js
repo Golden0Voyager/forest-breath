@@ -38,11 +38,11 @@ void main() {
   // 逆光时叶片透亮
   float back = pow(max(dot(-V, uSunDir), 0.0), 3.0);
   float trans = (max(-ndl, 0.0) * 0.55 + back * 0.85) * vTrans;
-  float ao = mix(0.35, 1.0, vAO);
+  float ao = mix(0.5, 1.0, vAO);
   float sh = vShadowRecv > 0.5 ? sunShadow(vWorld) : 1.0;
   vec3 base = vColor * tex.rgb;
   base *= 1.0 - 0.18 * uWet * uWet;
-  vec3 lit = base * (hemi(N) * ao + uSunColor * (max(ndl, 0.0) * 0.65 + wrap * 0.35) * mix(0.4, 1.0, vAO) * sh);
+  vec3 lit = base * (hemi(N) * ao + uSunColor * (max(ndl, 0.0) * 0.65 + wrap * 0.35) * mix(0.7, 1.0, vAO) * sh);
   lit += base * uSunColor * trans * vec3(1.15, 1.08, 0.6) * 0.55 * ao * mix(0.4, 1.0, sh);
   vec3 H = normalize(uSunDir + V);
   float spec = pow(max(dot(N, H), 0.0), 28.0) * uSheen * (0.35 + uWet * 1.1);
@@ -364,7 +364,10 @@ void main() {
   shade = mix(shade, min(shade * 1.15 + 0.1, 1.3), path * 0.5);
   float wet = clamp(uWet + uRain * 0.45, 0.0, 1.0);
   base *= mix(1.0, 0.6, wet * (0.45 + 0.55 * path));
-  vec3 col = base * (hemi(vec3(0.0, 1.0, 0.0)) + uSunColor * max(uSunDir.y, 0.0) * shade * sunShadow(vWorld));
+  float sh = sunShadow(vWorld);
+  // 林冠同时挡住部分天空光：实时阴影下阴影带的天空漫射也略降，中低画质由烘焙树影承担
+  float ambOcc = mix(mix(1.0, shade, 0.3), mix(1.0, mix(0.62, 1.0, sh), 0.8), uShadowOn);
+  vec3 col = base * (hemi(vec3(0.0, 1.0, 0.0)) * ambOcc + uSunColor * max(uSunDir.y, 0.0) * shade * sh);
   float rp = (ripple(p * 1.6, uTime) + ripple(p * 2.9 + 3.7, uTime * 1.13)) * uRain * (0.3 + 0.7 * path);
   col += uSkyColor * rp * 0.55;
   col = applyFog(col, vWorld);
@@ -440,7 +443,9 @@ varying vec3 vWorld;
 varying float vH;
 void main() {
   vec3 col = vColor * mix(0.45, 1.15, vH);
-  col *= hemi(vec3(0.0, 1.0, 0.0)) + uSunColor * max(uSunDir.y, 0.0) * sunVis(vWorld.xz) * sunShadow(vWorld);
+  float sh = sunShadow(vWorld);
+  float ambOcc = mix(mix(1.0, sunVis(vWorld.xz), 0.25), mix(1.0, mix(0.62, 1.0, sh), 0.8), uShadowOn);
+  col *= hemi(vec3(0.0, 1.0, 0.0)) * ambOcc + uSunColor * max(uSunDir.y, 0.0) * sunVis(vWorld.xz) * sh;
   col = applyFog(col, vWorld);
   gl_FragColor = vec4(col, 1.0);
   ${OUTPUT}
