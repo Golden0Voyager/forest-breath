@@ -1,6 +1,8 @@
 // 地形：一条蜿蜒的溪谷从镜头前伸向林深处。
 // 地面网格的高度在这里用 JS 算好，树、草、落叶都据此摆放。
 
+import { smoothstep } from '../util/math.js';
+
 // 溪流中心线：从镜头右侧 3 米处绕过，在正前方 10 米处横过视线，向林深处蜿蜒
 export const creekX = (z) => 3.0 * Math.sin((z + 10) * 0.16);
 
@@ -36,19 +38,13 @@ function fbm(x, z) {
   return s;
 }
 
-/** 与 GLSL 的 smoothstep 相同（允许 a > b）。 */
-export const sstep = (a, b, x) => {
-  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-};
-
 export const WATER_LEVEL = -0.2;
 
 /** 地面高度：缓坡 + 溪谷。镜头附近压平，保证视线稳定。 */
 export function groundY(x, z) {
   const r = Math.hypot(x, z);
-  const flat = sstep(7, 2.5, r);
+  const flat = smoothstep(7, 2.5, r);
   let h = ((fbm(x * 0.045 + 3.1, z * 0.045 + 3.1) - 0.47) * 1.6 + (fbm(x * 0.35 + 11, z * 0.35 + 11) - 0.47) * 0.25) * (1 - flat * 0.85);
-  h -= sstep(2.6, 0.9, Math.abs(x - creekX(z))) * 0.55;
+  h -= smoothstep(2.6, 0.9, Math.abs(x - creekX(z))) * 0.55;
   return h;
 }
