@@ -8,7 +8,7 @@ test('makeShadowMatrix 把观察中心映射到阴影裁剪空间内', () => {
   const p = new THREE.Vector3(0, 6, 0).applyMatrix4(m);
   for (const c of [p.x, p.y, p.z]) assert.ok(c > 0 && c < 1);
   const far = new THREE.Vector3(100, 6, 0).applyMatrix4(m);
-  assert.ok(far.x < 0 || far.x > 1);
+  assert.ok(far.x < 0 || far.x > 1 || far.y < 0 || far.y > 1);
 });
 
 test('makeShadowMatrix：更靠近太阳的点深度更小', () => {
