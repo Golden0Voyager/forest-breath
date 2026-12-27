@@ -82,7 +82,9 @@ export function emitTube(out, points, r0, r1, meta, opts = {}) {
     const baseR = opts.radiusAt ? opts.radiusAt(t) : r0 + (r1 - r0) * t;
     const radius = baseR * (1 + rootFlare * rootW);
     const p = points[i];
-    for (let k = 0; k < radial; k++) {
+    // 每环生成 radial + 1 个顶点：接缝末端 u=1 与起点 u=0 位置重合，避免接缝四边形 u 反向回绕
+    const stride = radial + 1;
+    for (let k = 0; k <= radial; k++) {
       const ang = (k / radial) * TAU;
       const c = Math.cos(ang);
       const sn = Math.sin(ang);
@@ -100,12 +102,13 @@ export function emitTube(out, points, r0, r1, meta, opts = {}) {
     }
   }
 
+  const stride = radial + 1;
   for (let i = 0; i < n - 1; i++) {
     for (let k = 0; k < radial; k++) {
-      const a = base + i * radial + k;
-      const b = base + i * radial + ((k + 1) % radial);
-      const c = a + radial;
-      const d = b + radial;
+      const a = base + i * stride + k;
+      const b = a + 1;
+      const c = a + stride;
+      const d = b + stride;
       out.index.push(a, b, c, b, d, c);
     }
   }
