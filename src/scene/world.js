@@ -779,6 +779,7 @@ export class World {
     M.leaf.uniforms.uWet.value = wet;
     M.cluster.uniforms.uWet.value = wet;
     M.falling.uniforms.uWet.value = wet;
+    M.trunk.uniforms.uWet.value = wet;
     this.rain.geometry.instanceCount = Math.floor(RAIN_MAX * this.q.rain * Math.min(1, this.rainAmt * 1.4));
     M.fireflies.uniforms.uAmount.value = Math.min(1, insects * 1.4) * (this.sceneCfg ? this.sceneCfg.visual.fireflies : 0);
     M.falling.uniforms.uFallActive.value = clamp(0.3 + 0.7 * leaves, 0, 1) * (0.55 + 0.45 * this.gust);
