@@ -19,8 +19,9 @@ function loadStore() {
 }
 
 function saveStore(patch) {
+  Object.assign(store, patch);
   try {
-    localStorage.setItem(STORE_KEY, JSON.stringify({ ...loadStore(), ...patch }));
+    localStorage.setItem(STORE_KEY, JSON.stringify(store));
   } catch {
     /* 隐私模式下可能不可写 */
   }
@@ -97,8 +98,11 @@ ui.selectIntro(current.id);
 
 function start() {
   if (started || !world) return;
+  if (!engine.start()) {
+    ui.showFatal('当前浏览器无法启用 Web Audio，请换用新版浏览器或检查静音与隐私设置。');
+    return;
+  }
   started = true;
-  engine.start();
   engine.setMaster(store.master ?? 0.8);
   engine.setScene(current.id, { instant: true });
   ui.setScene(current, engine.levels, engine.wind, engine.master);
@@ -132,17 +136,17 @@ function togglePlay() {
   ui.setPlaying(!paused);
 }
 
-function setBreath(id) {
+function setBreath(id, { persist = true } = {}) {
   const p = BREATH_PATTERNS.find((x) => x.id === id) || null;
   if (!p) {
     breath.stop();
     ui.setBreath(null);
-    saveStore({ breath: null });
+    if (persist) saveStore({ breath: null });
     return;
   }
   breath.start(p, clock());
   ui.setBreath(p.id);
-  saveStore({ breath: p.id });
+  if (persist) saveStore({ breath: p.id });
 }
 
 function setTimer(min) {
@@ -161,7 +165,7 @@ function finish() {
   ending = true;
   timerEnd = 0;
   ui.setTimer(0);
-  setBreath(null);
+  setBreath(null, { persist: false });
   engine.fadeTo(0, 24);
   world.fadeOut(10);
   setTimeout(() => {
