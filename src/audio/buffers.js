@@ -1,6 +1,8 @@
 // 确定性随机数与各类控制/噪声缓冲。
 // 所有声音都是实时合成的：不加载任何外部音频文件。
 
+import { smooth } from '../util/math.js';
+
 export function mulberry32(seed) {
   let a = seed >>> 0;
   return function () {
@@ -78,8 +80,7 @@ export function smoothRandomBuffer(ctx, seconds, rateHz, seed) {
     const x = (i / len) * n;
     const k = Math.min(n - 1, Math.floor(x));
     const f = x - k;
-    const s = f * f * (3 - 2 * f);
-    d[i] = keys[k] + (keys[k + 1] - keys[k]) * s;
+    d[i] = keys[k] + (keys[k + 1] - keys[k]) * smooth(f);
   }
   const buf = ctx.createBuffer(1, len, sr);
   buf.getChannelData(0).set(d);
