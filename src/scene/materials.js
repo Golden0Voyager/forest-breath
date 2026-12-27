@@ -39,7 +39,7 @@ void main() {
   float back = pow(max(dot(-V, uSunDir), 0.0), 3.0);
   float trans = (max(-ndl, 0.0) * 0.55 + back * 0.85) * vTrans;
   float ao = mix(0.5, 1.0, vAO);
-  float sh = vShadowRecv > 0.5 ? sunShadow(vWorld) : 1.0;
+  float sh = vShadowRecv > 0.5 ? sunShadow(vWorld + N * 0.1) : 1.0;
   vec3 base = vColor * tex.rgb;
   base *= 1.0 - 0.18 * uWet * uWet;
   vec3 lit = base * (hemi(N) * ao + uSunColor * (max(ndl, 0.0) * 0.65 + wrap * 0.35) * mix(0.7, 1.0, vAO) * sh);
@@ -315,7 +315,7 @@ void main() {
   ao *= mix(0.88, 1.0, smoothstep(0.0, 0.2, vFlow.x));
 
   vec3 V = normalize(cameraPosition - vWorld);
-  float sh = sunShadow(vWorld);
+  float sh = sunShadow(vWorld + bump * 0.12);
   vec3 lit = base * (hemi(bump) * ao + uSunColor * max(dot(bump, uSunDir), 0.0) * mix(1.0, 0.5, uCanopy) * sh);
   lit += uSkyColor * pow(1.0 - max(dot(bump, V), 0.0), 3.0) * 0.16 * ao;
   vec3 H = normalize(uSunDir + V);
@@ -364,7 +364,7 @@ void main() {
   shade = mix(shade, min(shade * 1.15 + 0.1, 1.3), path * 0.5);
   float wet = clamp(uWet + uRain * 0.45, 0.0, 1.0);
   base *= mix(1.0, 0.6, wet * (0.45 + 0.55 * path));
-  float sh = sunShadow(vWorld);
+  float sh = sunShadow(vWorld + vec3(0.0, 0.06, 0.0));
   // 林冠同时挡住部分天空光：实时阴影下阴影带的天空漫射也略降，中低画质由烘焙树影承担
   float ambOcc = mix(mix(1.0, shade, 0.3), mix(1.0, mix(0.62, 1.0, sh), 0.8), uShadowOn);
   vec3 col = base * (hemi(vec3(0.0, 1.0, 0.0)) * ambOcc + uSunColor * max(uSunDir.y, 0.0) * shade * sh);
@@ -443,7 +443,7 @@ varying vec3 vWorld;
 varying float vH;
 void main() {
   vec3 col = vColor * mix(0.45, 1.15, vH);
-  float sh = sunShadow(vWorld);
+  float sh = sunShadow(vWorld + vec3(0.0, 0.06, 0.0));
   float ambOcc = mix(mix(1.0, sunVis(vWorld.xz), 0.25), mix(1.0, mix(0.62, 1.0, sh), 0.8), uShadowOn);
   col *= hemi(vec3(0.0, 1.0, 0.0)) * ambOcc + uSunColor * max(uSunDir.y, 0.0) * sunVis(vWorld.xz) * sh;
   col = applyFog(col, vWorld);
@@ -740,9 +740,15 @@ const SHADOW_ALPHA_FRAG = /* glsl */ `
 ${PACK_DEPTH_GLSL}
 uniform sampler2D uLeaf;
 uniform float uAlphaTest;
+uniform float uTexSize;
 varying vec2 vUv;
 void main() {
-  if (texture2D(uLeaf, vUv).a < uAlphaTest) discard;
+  // 与主叶片一致的 mip 覆盖率补偿：细竹叶/叶脉在阴影图里也能正常投影
+  vec2 dx = dFdx(vUv * uTexSize);
+  vec2 dy = dFdy(vUv * uTexSize);
+  float lod = max(0.0, 0.5 * log2(max(dot(dx, dx), dot(dy, dy))));
+  float a = texture2D(uLeaf, vUv).a * (1.0 + min(lod, 6.0) * 0.12);
+  if (a < uAlphaTest) discard;
   gl_FragColor = packDepth(gl_FragCoord.z);
 }`;
 
@@ -884,14 +890,14 @@ export function createMaterials(shared) {
   });
 
   m.shadowLeaf = new THREE.ShaderMaterial({
-    uniforms: { uLeaf: V(null), uAspect: V(1), uAlphaTest: V(0.36) },
+    uniforms: { uLeaf: V(null), uAspect: V(1), uAlphaTest: V(0.36), uTexSize: V(512) },
     vertexShader: SHADOW_LEAF_VERT,
     fragmentShader: SHADOW_ALPHA_FRAG,
     side: THREE.DoubleSide,
   });
 
   m.shadowCluster = new THREE.ShaderMaterial({
-    uniforms: { uLeaf: V(null), uAlphaTest: V(0.4) },
+    uniforms: { uLeaf: V(null), uAlphaTest: V(0.4), uTexSize: V(512) },
     vertexShader: SHADOW_CLUSTER_VERT,
     fragmentShader: SHADOW_ALPHA_FRAG,
     side: THREE.DoubleSide,
