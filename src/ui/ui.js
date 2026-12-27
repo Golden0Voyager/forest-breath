@@ -67,7 +67,7 @@ export class UI {
       chip.type = 'button';
       chip.className = 'chip';
       chip.dataset.id = sc.id;
-      chip.innerHTML = `${ICONS[sc.id]}<span>${sc.name}</span>`;
+      chip.innerHTML = `${ICONS[sc.id] || ''}<span>${sc.name}</span>`;
       chip.addEventListener('click', () => this.h.onScene(sc.id));
       this.el.dock.appendChild(chip);
 
@@ -77,7 +77,7 @@ export class UI {
       card.setAttribute('role', 'radio');
       card.setAttribute('aria-checked', 'false');
       card.dataset.id = sc.id;
-      card.innerHTML = `<span class="scene-icon">${ICONS[sc.id]}</span><span class="scene-card-name">${sc.name}</span><span class="scene-card-sub">${sc.subtitle}</span>`;
+      card.innerHTML = `<span class="scene-icon">${ICONS[sc.id] || ''}</span><span class="scene-card-name">${sc.name}</span><span class="scene-card-sub">${sc.subtitle}</span>`;
       card.addEventListener('click', () => this.selectIntro(sc.id));
       this.el.introScenes.appendChild(card);
     }
