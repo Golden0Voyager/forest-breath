@@ -335,7 +335,7 @@ function emitLeafCluster(B, rng, S, crown, tree, site, n, flex, colorFn, style) 
   }
 }
 
-// 一张叶簇卡片
+// 一张叶簇卡片：法线混合“朝外”和“自由体积朝向”，避免整棵树像一圈空壳广告牌
 function emitCard(B, rng, S, crown, site, size, aspect, kind, col, tree) {
   const { x, y, z, d } = site;
   const outH = norm(x - crown.x, 0, z - crown.z);
@@ -343,36 +343,73 @@ function emitCard(B, rng, S, crown, site, size, aspect, kind, col, tree) {
     outH[0] = d[0];
     outH[2] = d[2];
   }
-  const yaw = (rng() - 0.5) * 1.2;
-  const cy = Math.cos(yaw);
-  const sy = Math.sin(yaw);
-  const nx = outH[0] * cy - outH[2] * sy + (rng() - 0.5) * 0.5;
-  const ny = 0.25 + rng() * 0.45;
-  const nz = outH[0] * sy + outH[2] * cy + (rng() - 0.5) * 0.5;
-  const ax = (rng() - 0.5) * 0.5 + d[0] * 0.25;
-  const ay = 1;
-  const az = (rng() - 0.5) * 0.5 + d[2] * 0.25;
+  let nx;
+  let ny;
+  let nz;
+  if (rng() < 0.45) {
+    const yaw = (rng() - 0.5) * 1.4;
+    const cy = Math.cos(yaw);
+    const sy = Math.sin(yaw);
+    nx = outH[0] * cy - outH[2] * sy + (rng() - 0.5) * 0.5;
+    ny = 0.2 + rng() * 0.5;
+    nz = outH[0] * sy + outH[2] * cy + (rng() - 0.5) * 0.5;
+  } else {
+    const a = rng() * TAU;
+    const rr = Math.sqrt(rng());
+    nx = Math.cos(a) * rr;
+    ny = (rng() - 0.25) * 0.9;
+    nz = Math.sin(a) * rr;
+  }
+  const ax = (rng() - 0.5) * 0.9 + d[0] * 0.3;
+  const ay = 0.7 + rng() * 0.5;
+  const az = (rng() - 0.5) * 0.9 + d[2] * 0.3;
   B.cluster(x, y, z, nx, ny, nz, ax, ay, az, size, aspect, rng(), crownAO(crown, x, y, z), col, tree, kind);
 }
 
-// 松针簇：D0 两张互相垂直的交叉卡（kind=2），D1/D2 一张卡
+// 松针簇：D0 三张交叉卡（kind=2）模拟束状体积，D1/D2 用大叶簇卡
 function emitPineNeedles(B, rng, S, crown, site, level, sizeMul, hue, tree) {
   const size = lerp(S.leaf.w[0], S.leaf.w[1], rng()) * sizeMul;
   const ao = Math.min(1, crownAO(crown, site.x, site.y, site.z) + 0.05);
   const col = leafColor(S, hue, rng, 12);
   if (level === 0) {
-    const up = [site.d[0] * 0.5, 1, site.d[2] * 0.5];
-    const a = norm(up[0], up[1], up[2]);
+    const a = norm(site.d[0] * 0.5, 1, site.d[2] * 0.5);
     let n1 = norm(-site.d[2], 0.25, site.d[0]);
     if (Math.abs(n1[0] * a[0] + n1[1] * a[1] + n1[2] * a[2]) > 0.8) n1 = norm(1, 0.2, 0);
+    // 正交化基准后绕主轴转 60° 生成三张交叉面
+    const dot1 = n1[0] * a[0] + n1[1] * a[1] + n1[2] * a[2];
+    n1 = norm(n1[0] - a[0] * dot1, n1[1] - a[1] * dot1, n1[2] - a[2] * dot1);
     const n2 = norm(a[1] * n1[2] - a[2] * n1[1], a[2] * n1[0] - a[0] * n1[2], a[0] * n1[1] - a[1] * n1[0]);
-    for (const n of [n1, n2]) {
+    for (const deg of [0, 60, 120]) {
+      const rad = (deg * Math.PI) / 180;
+      const c = Math.cos(rad);
+      const s = Math.sin(rad);
+      const n = [n1[0] * c + n2[0] * s, n1[1] * c + n2[1] * s, n1[2] * c + n2[2] * s];
       B.cluster(site.x, site.y, site.z, n[0], n[1], n[2], a[0], a[1], a[2], size, S.clusterAspect, rng(), ao, col, tree, 2);
     }
     return;
   }
   const kind = level === 2 ? 1 : 0;
   emitCard(B, rng, S, crown, site, size, S.clusterAspect, kind, col, tree);
+}
+
+// 在一组叶簇锚点上铺 targetCount 张卡片：超出锚点数时在锚点周围错开半径放，避免共面重叠
+function emitCardsDense(B, rng, S, crown, sites, targetCount, size, aspect, kind, colorFn, tree) {
+  const n = sites.length;
+  if (!n || targetCount <= 0) return;
+  const count = Math.min(Math.max(1, Math.round(targetCount)), n * 4);
+  for (let i = 0; i < count; i++) {
+    const s = sites[(i * 7) % n];
+    const layer = Math.floor(i / n);
+    const ringA = rng() * TAU;
+    const ringR = layer === 0 ? 0.08 : 0.26 + layer * 0.16;
+    const s2 = {
+      x: s.x + Math.cos(ringA) * ringR,
+      y: s.y + (rng() - 0.5) * 0.35,
+      z: s.z + Math.sin(ringA) * ringR,
+      d: s.d,
+    };
+    emitCard(B, rng, S, crown, s2, size * (0.88 + rng() * 0.28), aspect, kind, colorFn(rng), tree);
+  }
 }
 
 // 从候选锚点里确定性挑出 m 个用于放卡片
@@ -433,11 +470,8 @@ function bamboo(B, rng, S, q, tier) {
       }
     } else {
       const countMul = level === 2 ? 0.7 : 1;
-      const size = ((S.leaf.w[0] + S.leaf.w[1]) / 2) * S.leaf.aspect * 0.55 * 3.2 * (level === 2 ? 1.35 : 1);
-      const m = Math.max(1, Math.round(sites.length * k * countMul));
-      for (const s of pickSites(rng, sites, m)) {
-        emitCard(B, rng, S, crown, s, size, S.clusterAspect, level === 2 ? 1 : 0, leafColor(S, hue, rng, 12), tree);
-      }
+      const size = wEff * (level === 2 ? 4.8 : 3.6);
+      emitCardsDense(B, rng, S, crown, sites, 105 * k * countMul, size, S.clusterAspect, level === 2 ? 1 : 0, (r) => leafColor(S, hue, r, 12), tree);
     }
   }
 }
@@ -494,9 +528,8 @@ function pine(B, rng, S, q, tier) {
       for (const s of sites) emitPineNeedles(B, rng, S, crown, s, 0, 1, hue, tree);
     } else {
       const countMul = level === 2 ? 0.7 : 1;
-      const sizeMul = level === 2 ? 1.35 : 1;
-      const m = Math.max(1, Math.round(sites.length * k * countMul));
-      for (const s of pickSites(rng, sites, m)) emitPineNeedles(B, rng, S, crown, s, level, sizeMul, hue, tree);
+      const sizeMul = level === 2 ? 1.85 : 1.4;
+      emitCardsDense(B, rng, S, crown, sites, sites.length * k * countMul * 0.85, 0.725 * sizeMul, S.clusterAspect, level === 2 ? 1 : 0, (r) => leafColor(S, hue, r, 12), tree);
     }
   }
 }
@@ -600,18 +633,12 @@ function crownTree(B, rng, S, q, tier, p, o) {
   if (level === 0) {
     const nLeaf = Math.max(1, Math.round(S.leavesPerCluster * k));
     for (const s of sites) emitLeafCluster(B, rng, S, crown, tree, s, nLeaf, S.leafFlex, colorFn, o.style);
-    // 树冠内部约 1/3 锚点放 D1 叶簇卡补充体积，外部保留清晰弯曲单片叶
-    const innerCount = Math.max(1, Math.round(sites.length * 0.34 * Math.min(1.15, k)));
-    for (const s of pickSites(rng, sites, innerCount)) {
-      emitCard(B, rng, S, crown, s, wMean * 3.2, S.clusterAspect, 0, colorFn(rng), tree);
-    }
+    // 树冠内层铺 D1 叶簇卡形成浓密体积，外层细枝梢保留弯曲单片叶
+    emitCardsDense(B, rng, S, crown, sites, o.cardBudget * 0.85 * Math.min(1.2, k), wMean * 4.6, S.clusterAspect, 0, colorFn, tree);
   } else {
     const countMul = level === 2 ? 0.7 : 1;
-    const size = wMean * 3.2 * (level === 2 ? 1.35 : 1);
-    const m = Math.max(1, Math.round(sites.length * k * countMul));
-    for (const s of pickSites(rng, sites, m)) {
-      emitCard(B, rng, S, crown, s, size, S.clusterAspect, level === 2 ? 1 : 0, colorFn(rng), tree);
-    }
+    const size = wMean * (level === 2 ? 5.5 : 4.2);
+    emitCardsDense(B, rng, S, crown, sites, o.cardBudget * k * countMul, size, S.clusterAspect, level === 2 ? 1 : 0, colorFn, tree);
   }
 }
 
@@ -625,6 +652,7 @@ function maple(B, rng, S, q, tier) {
     el: [0.5, 1.05],
     len: [0.8, 1.15],
     droop: 0.25,
+    cardBudget: 250,
     style: 'maple',
     hue: (r) => MAPLE_HUES[Math.floor(r() * MAPLE_HUES.length)] + r() * 8,
     color: (sp, h, r) => (r() < 0.07 ? hslToLinear(62 + r() * 14, 0.6, 0.44) : leafColor(sp, h, r, 16)),
@@ -641,6 +669,7 @@ function broadleaf(B, rng, S, q, tier) {
     el: [0.28, 0.85],
     len: [0.85, 1.2],
     droop: 0.45,
+    cardBudget: 230,
     style: 'broadleaf',
     hue: (r) => lerp(S.leaf.hue[0], S.leaf.hue[1], r()),
     color: (sp, h, r) => leafColor(sp, h, r, 18),
@@ -663,40 +692,35 @@ function birch(B, rng, S, q, tier) {
     tree.crown = crown;
     const hue = lerp(56, 80, rng());
     const sites = [];
-    const nb = 8 + Math.floor(rng() * 5);
+    const nb = 12 + Math.floor(rng() * 5);
     for (let i = 0; i < nb; i++) {
-      const t = 0.36 + 0.6 * ((i + rng()) / nb);
+      const t = 0.32 + 0.64 * ((i + rng()) / nb);
       const base = polyAt(pts, t);
       const a = rng() * TAU;
-      const L = (1.3 + rng() * 1.5) * (1 - 0.55 * t);
+      const L = (1.7 + rng() * 1.6) * (1 - 0.5 * t);
       const dx = Math.cos(a);
       const dz = Math.sin(a);
       // 拱形下垂枝：中点上扬、末端下垂
       const c = [base[0] + dx * L * 0.55, base[1] + L * 0.5, base[2] + dz * L * 0.55];
       const end = [base[0] + dx * L, base[1] + L * 0.12, base[2] + dz * L];
       B.tubeBezier(base, c, end, 0.032, 0.006, tree, rng(), 0, 4, 4);
-      const nSub = level === 0 ? 4 : 3;
+      const nSub = level === 0 ? 6 : 5;
       for (let j = 0; j < nSub; j++) {
-        const s = 0.3 + (0.7 * (j + rng() * 0.5)) / nSub;
+        const s = 0.22 + (0.78 * (j + rng() * 0.5)) / nSub;
         const P = qpoint(base, c, end, clamp(s, 0, 1));
         const D = qdir(base, c, end, clamp(s, 0, 1));
         sites.push({ x: P[0], y: P[1], z: P[2], d: D });
       }
     }
+    const wMean = (S.leaf.w[0] + S.leaf.w[1]) / 2;
     if (level === 0) {
       const nLeaf = Math.max(1, Math.round(S.leavesPerCluster * k));
       for (const s of sites) emitLeafCluster(B, rng, S, crown, tree, s, nLeaf, S.leafFlex, (r) => leafColor(S, hue, r, 14), 'birch');
-      const inner = pickSites(rng, sites, Math.round(sites.length * 0.22));
-      const wMean = (S.leaf.w[0] + S.leaf.w[1]) / 2;
-      for (const s of inner) emitCard(B, rng, S, crown, s, wMean * 3.2, S.clusterAspect, 0, leafColor(S, hue, rng, 14), tree);
+      emitCardsDense(B, rng, S, crown, sites, sites.length * 0.5, wMean * 4.4, S.clusterAspect, 0, (r) => leafColor(S, hue, r, 14), tree);
     } else {
       const countMul = level === 2 ? 0.7 : 1;
-      const wMean = (S.leaf.w[0] + S.leaf.w[1]) / 2;
-      const size = wMean * 3.2 * (level === 2 ? 1.35 : 1);
-      const m = Math.max(1, Math.round(sites.length * k * countMul));
-      for (const s of pickSites(rng, sites, m)) {
-        emitCard(B, rng, S, crown, s, size, S.clusterAspect, level === 2 ? 1 : 0, leafColor(S, hue, rng, 14), tree);
-      }
+      const size = wMean * (level === 2 ? 5.6 : 4.4);
+      emitCardsDense(B, rng, S, crown, sites, 110 * k * countMul, size, S.clusterAspect, level === 2 ? 1 : 0, (r) => leafColor(S, hue, r, 14), tree);
     }
   }
 }
