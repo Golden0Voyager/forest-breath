@@ -560,7 +560,7 @@ void main() {
   ${OUTPUT}
 }`;
 
-// 呼吸引导的光球与颂钵的声波环：始终朝向镜头的发光片
+// 颂钵的声波环：始终朝向镜头的发光片
 const GLOW_VERT = /* glsl */ `
 uniform vec3 uCenter;
 uniform float uScale;
@@ -571,21 +571,6 @@ void main() {
   vec3 world = uCenter + (right * position.x + up * position.y) * uScale;
   vUv = uv;
   gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
-}`;
-
-const GLOW_FRAG = /* glsl */ `
-uniform vec3 uColor;
-uniform float uOpacity;
-uniform float uRing;
-varying vec2 vUv;
-void main() {
-  float r = length(vUv - 0.5) * 2.0;
-  float core = exp(-r * r * 7.0);
-  float halo = exp(-r * r * 2.2) * 0.35;
-  float ring = smoothstep(0.06, 0.0, abs(r - 0.78)) * uRing;
-  float a = (core + halo + ring * 0.8) * (1.0 - smoothstep(0.85, 1.0, r)) * uOpacity;
-  gl_FragColor = vec4(uColor, a);
-  ${OUTPUT}
 }`;
 
 const RING_FRAG = /* glsl */ `
@@ -717,14 +702,6 @@ export function createMaterials(shared) {
     defines: { FIREFLY: '' },
     vertexShader: POINTS_VERT,
     fragmentShader: POINTS_FRAG,
-    ...additive,
-  });
-
-  m.orb = new THREE.ShaderMaterial({
-    uniforms: { uCenter: V(new THREE.Vector3(0, 1.5, -4.5)), uScale: V(1), uColor: V(col('#fff3c4')), uOpacity: V(0), uRing: V(1) },
-    vertexShader: GLOW_VERT,
-    fragmentShader: GLOW_FRAG,
-    side: THREE.DoubleSide,
     ...additive,
   });
 
