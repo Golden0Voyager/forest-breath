@@ -271,10 +271,7 @@ export function leafTexture(shape, size = 512) {
   const c = makeCanvas(size);
   const ca = a.getContext('2d', { willReadFrequently: true });
   const cc = c.getContext('2d', { willReadFrequently: true });
-  ca.fillStyle = '#000';
-  ca.fillRect(0, 0, size, size);
-  cc.fillStyle = '#fff';
-  cc.fillRect(0, 0, size, size);
+  ca.clearRect(0, 0, size, size);
   SHAPES[shape](ca, size, false);
   SHAPES[shape](cc, size, true);
   const tex = packCanvasPair(a, c, size);
@@ -289,9 +286,9 @@ export function clusterTexture(shape, size = 512) {
   const c = makeCanvas(size);
   const ca = a.getContext('2d', { willReadFrequently: true });
   const cc = c.getContext('2d', { willReadFrequently: true });
-  ca.fillStyle = '#000';
-  ca.fillRect(0, 0, size, size);
-  cc.fillStyle = '#fff';
+  ca.clearRect(0, 0, size, size);
+  // 叶色画布以中灰打底：叶片的 shade 越低混入越多底色，看起来更暗
+  cc.fillStyle = '#5a5a5a';
   cc.fillRect(0, 0, size, size);
   for (const leaf of clusterLayout(shape)) {
     const px = (0.5 + leaf.x) * size;
