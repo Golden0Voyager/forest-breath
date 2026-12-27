@@ -12,7 +12,13 @@ let inlined = 0;
 
 // 单文件里打包了 three.js：MIT 许可要求再分发时保留它的版权声明，
 // 而压缩器会丢掉源码里的 @license 注释，所以在这里把许可原文写进文件头部。
-const threeLicense = readFileSync(resolve(root, 'node_modules/three/LICENSE'), 'utf8').trim();
+let threeLicense;
+try {
+  threeLicense = readFileSync(resolve(root, 'node_modules/three/LICENSE'), 'utf8').trim();
+} catch {
+  console.error('找不到 three.js 的 LICENSE，请先执行 npm install');
+  process.exit(1);
+}
 if (threeLicense.includes('--')) {
   console.error('three.js 的许可文本里出现了 "--"，不能安全地放进 HTML 注释');
   process.exit(1);
