@@ -272,7 +272,7 @@ export function leafTexture(shape, size = 512) {
   const ca = a.getContext('2d', { willReadFrequently: true });
   const cc = c.getContext('2d', { willReadFrequently: true });
   ca.clearRect(0, 0, size, size);
-  SHAPES[shape](ca, size, false);
+  SHAPES[shape](ca, size, false, false);
   SHAPES[shape](cc, size, true);
   const tex = packCanvasPair(a, c, size);
   cache.set(key, tex);
