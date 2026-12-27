@@ -42,6 +42,7 @@ export class UI {
       breath: $('breath'),
       breathText: $('breath-text'),
       breathCount: $('breath-count'),
+      breathProgress: document.querySelector('#breath .breath-progress'),
       timer: $('timer'),
       timerLeft: $('timer-left'),
       toast: $('toast'),
@@ -286,15 +287,22 @@ export class UI {
     for (const b of this.el.popBreath.children) b.setAttribute('aria-checked', String(b.dataset.id === (id || 'off')));
     this.el.btnBreath.classList.toggle('on', !!id);
     this.el.breath.hidden = !id;
-    if (!id) this.el.breathText.textContent = '';
+    if (!id) {
+      this.el.breathText.textContent = '';
+      this.el.breath.removeAttribute('data-phase');
+      this.el.breath.style.setProperty('--breath', '0');
+      this.el.breathProgress.style.strokeDashoffset = '100';
+    }
   }
 
-  /** 每帧：更新呼吸文字与倒计时。 */
+  /** 每帧：更新呼吸文字、倒计时、圆环缩放与进度弧。 */
   setBreathState(state) {
     if (!state) return;
     if (this.el.breathText.textContent !== PHASE_NAMES[state.phase]) this.el.breathText.textContent = PHASE_NAMES[state.phase];
     this.el.breath.dataset.phase = state.phase;
     this.el.breathCount.textContent = String(Math.max(1, Math.ceil(state.dur * (1 - state.k))));
+    this.el.breath.style.setProperty('--breath', state.value.toFixed(3));
+    this.el.breathProgress.style.strokeDashoffset = (100 * (1 - state.k)).toFixed(2);
   }
 
   setTimer(minutes) {
