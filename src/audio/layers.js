@@ -216,10 +216,6 @@ export class StreamLayer {
     lowMod.connect(lowModG).connect(lowVca.gain);
     low.connect(lowBP).connect(lowVca).connect(this.out);
   }
-
-  apply() {
-    // 形态由控制信号自行游走，这里无需逐帧调整
-  }
 }
 
 /** 虫鸣：若干只蟋蟀（脉冲式 chirp）与树蟋（连续颤音），各自占据空间中的一个位置。 */
