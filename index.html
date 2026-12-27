@@ -18,7 +18,12 @@
         <p id="scene-sub" class="scene-sub"></p>
       </header>
 
-      <div id="breath" class="breath" hidden>
+      <div id="breath" class="breath" role="status" aria-live="polite" hidden>
+        <div class="breath-disc" aria-hidden="true"></div>
+        <svg class="breath-ring" viewBox="0 0 200 200" aria-hidden="true" focusable="false">
+          <circle class="breath-track" cx="100" cy="100" r="94" />
+          <circle class="breath-progress" cx="100" cy="100" r="94" pathLength="100" />
+        </svg>
         <span id="breath-text" class="breath-text"></span>
         <span id="breath-count" class="breath-count"></span>
       </div>
