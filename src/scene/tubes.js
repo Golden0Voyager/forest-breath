@@ -94,7 +94,9 @@ export function emitTube(out, points, r0, r1, meta, opts = {}) {
       out.uv.push(k / radial, s[i]);
       out.tree.push(tx, ty, tz, th);
       out.bark.push(meta.seed ?? 0, flare);
-      out.flow.push(t, rootW);
+      // flow.y 只表示距树根（地面）的权重：枝条根节不该压暗，仅树根 2.5m 内做 AO
+      const trunkRootW = 1 - smooth01((p[1] - ty) / 2.5);
+      out.flow.push(t, trunkRootW);
     }
   }
 
