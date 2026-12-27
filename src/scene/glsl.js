@@ -3,6 +3,7 @@
 // 所以"听到一阵风"和"看到树冠起伏"是同一个量。
 
 import * as THREE from 'three';
+import { WHITE_SHADOW, GROUND_SHADOW_RADIUS } from './shadows.js';
 
 export function makeShared() {
   return {
@@ -26,6 +27,10 @@ export function makeShared() {
     uCanopy: { value: 0.7 },
     uZenith: { value: new THREE.Color(0.4, 0.6, 0.7) },
     uHorizon: { value: new THREE.Color(0.8, 0.9, 0.9) },
+    uGroundShadow: { value: WHITE_SHADOW },
+    uGroundShadowAmt: { value: 1 },
+    uGroundShadowSize: { value: 2 * GROUND_SHADOW_RADIUS },
+    uDappleAmt: { value: 1 },
   };
 }
 
@@ -50,6 +55,10 @@ uniform float uFlash;
 uniform float uCanopy;
 uniform vec3 uZenith;
 uniform vec3 uHorizon;
+uniform sampler2D uGroundShadow;
+uniform float uGroundShadowAmt;
+uniform float uGroundShadowSize;
+uniform float uDappleAmt;
 
 float hash12(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -125,6 +134,17 @@ float dapple(vec2 p) {
   float fine = fbm(dp * 6.5 + vec2(uTime * 0.03, 0.0));
   float light = smoothstep(0.47, 0.62, spots * 0.72 + fine * 0.28);
   return mix(1.0, 0.3 + 1.15 * light, uCanopy);
+}
+
+float groundShadowAt(vec2 p) {
+  vec2 uv = p / uGroundShadowSize + 0.5;
+  if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return 1.0;
+  return texture2D(uGroundShadow, uv).r;
+}
+
+// 地面与草看到的太阳可见度：烘焙树影与风动光斑按档位组合
+float sunVis(vec2 p) {
+  return mix(1.0, groundShadowAt(p), uGroundShadowAmt) * mix(1.0, dapple(p), uDappleAmt);
 }
 
 // 雨点涟漪：每个格子里一圈圈扩散的环
