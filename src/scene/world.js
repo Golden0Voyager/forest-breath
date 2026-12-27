@@ -11,6 +11,7 @@ import { leafTexture } from './textures.js';
 import { buildForest, SPECIES } from './forest.js';
 import { groundY, creekX, WATER_LEVEL } from './terrain.js';
 import { mulberry32 } from '../audio/buffers.js';
+import { clamp, lerp } from '../util/math.js';
 
 export const QUALITY = {
   low: { pixelRatio: 1, leaf: 0.45, grass: 0.4, rain: 0.5, bloom: false },
@@ -22,8 +23,6 @@ const TAU = Math.PI * 2;
 const BURST = 44;
 const MAX_FALL = 180;
 const RAIN_MAX = 3600;
-const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-const lerp = (a, b, t) => a + (b - a) * t;
 const _v = new THREE.Vector3();
 const _ndc = new THREE.Vector2();
 
