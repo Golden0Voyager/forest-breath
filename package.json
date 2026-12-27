@@ -9,7 +9,7 @@
     "build": "vite build && node scripts/standalone.mjs",
     "preview": "vite preview",
     "check": "node scripts/check.mjs",
-    "test": "node --test tests/"
+    "test": "node --test tests/*.test.mjs"
   },
   "dependencies": {
     "three": "^0.188.0"
