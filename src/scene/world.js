@@ -7,7 +7,8 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { makeShared } from './glsl.js';
 import { createMaterials, createBirdMaterial, createRingMaterial } from './materials.js';
-import { leafTexture } from './textures.js';
+import { leafTexture, clusterTexture, TEXTURE_SIZES } from './textures.js';
+import { leafGeometryData } from './leafgeo.js';
 import { buildForest, SPECIES } from './forest.js';
 import { groundY, creekX, WATER_LEVEL } from './terrain.js';
 import { mulberry32 } from '../audio/buffers.js';
@@ -40,13 +41,35 @@ function instAttr(g, name, arr, size) {
   return a;
 }
 
+function leafGeometry() {
+  const d = leafGeometryData();
+  const g = new THREE.InstancedBufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(d.position, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(d.normal, 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(d.uv, 2));
+  g.setIndex(new THREE.BufferAttribute(d.index, 1));
+  return g;
+}
+
+function attachLeafInstances(g, src) {
+  instAttr(g, 'aCenter', src.center, 3);
+  instAttr(g, 'aNormal', src.normal, 3);
+  instAttr(g, 'aAxis', src.axis, 3);
+  instAttr(g, 'aParams', src.params, 4);
+  instAttr(g, 'aColor', src.color, 3);
+  instAttr(g, 'aTree', src.tree, 4);
+  g.instanceCount = src.count;
+}
+
 export class World {
   constructor(canvas, { quality = 'high', reducedMotion = false, autoQuality = true } = {}) {
     this.canvas = canvas;
     this.reducedMotion = reducedMotion;
     this.autoQuality = autoQuality;
     this.level = QUALITY[quality] ? quality : 'high';
+    this.tier = this.level;
     this.q = { ...QUALITY[this.level] };
+    this.baseWet = 0;
 
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -267,8 +290,8 @@ export class World {
     this.rain.renderOrder = 4;
     s.add(this.rain);
 
-    // 落叶
-    const fl = quad();
+    // 落叶（复用弯曲叶片几何）
+    const fl = leafGeometry();
     const fseed = new Float32Array((MAX_FALL + BURST) * 4);
     for (let i = 0; i < fseed.length; i++) fseed[i] = rng();
     this.fallBurst = new Float32Array((MAX_FALL + BURST) * 4);
@@ -319,36 +342,64 @@ export class World {
 
   _buildForest(sc) {
     if (this.forest) {
-      this.scene.remove(this.forest.trunks, this.forest.leaves);
-      this.forest.trunks.geometry.dispose();
-      this.forest.leaves.geometry.dispose();
+      for (const m of [this.forest.trunks, this.forest.leaves, this.forest.clusters, this.forest.litter]) {
+        if (!m) continue;
+        this.scene.remove(m);
+        m.geometry.dispose();
+      }
       this.forest = null;
     }
     const vis = sc.visual;
-    const data = buildForest(vis.species, this.q.leaf, vis.water);
+    const t0 = performance.now();
+    const data = buildForest(vis.species, this.q.leaf, vis.water, this.tier);
+    const buildMs = performance.now() - t0;
     this.trees = data.trees;
 
-    const tg = new THREE.CylinderGeometry(0.6, 1, 1, 9, 1, true);
-    tg.translate(0, 0.5, 0);
-    tg.setAttribute('aTree', new THREE.InstancedBufferAttribute(data.trunk.tree, 4));
-    tg.setAttribute('aBark', new THREE.InstancedBufferAttribute(data.trunk.bark, 2));
-    const trunks = new THREE.InstancedMesh(tg, this.mats.trunk, data.trunk.count);
-    trunks.instanceMatrix = new THREE.InstancedBufferAttribute(data.trunk.matrix, 16);
+    const tg = new THREE.BufferGeometry();
+    tg.setAttribute('position', new THREE.BufferAttribute(data.trunks.position, 3));
+    tg.setAttribute('normal', new THREE.BufferAttribute(data.trunks.normal, 3));
+    tg.setAttribute('uv', new THREE.BufferAttribute(data.trunks.uv, 2));
+    tg.setAttribute('aTree', new THREE.BufferAttribute(data.trunks.tree, 4));
+    tg.setAttribute('aBark', new THREE.BufferAttribute(data.trunks.bark, 2));
+    tg.setAttribute('aFlow', new THREE.BufferAttribute(data.trunks.flow, 2));
+    tg.setIndex(new THREE.BufferAttribute(data.trunks.index, 1));
+    const trunks = new THREE.Mesh(tg, this.mats.trunk);
     trunks.frustumCulled = false;
 
-    const lg = quad();
-    instAttr(lg, 'aCenter', data.leaf.center, 3);
-    instAttr(lg, 'aNormal', data.leaf.normal, 3);
-    instAttr(lg, 'aAxis', data.leaf.axis, 3);
-    instAttr(lg, 'aParams', data.leaf.params, 4);
-    instAttr(lg, 'aColor', data.leaf.color, 3);
-    instAttr(lg, 'aTree', data.leaf.tree, 4);
-    lg.instanceCount = data.leaf.count;
+    const lg = leafGeometry();
+    attachLeafInstances(lg, data.leaves);
     const leaves = new THREE.Mesh(lg, this.mats.leaf);
     leaves.frustumCulled = false;
+    leaves.visible = data.leaves.count > 0;
 
-    this.scene.add(trunks, leaves);
-    this.forest = { trunks, leaves, counts: { trunks: data.trunk.count, leaves: data.leaf.count } };
+    const cg = quad();
+    attachLeafInstances(cg, data.clusters);
+    instAttr(cg, 'aKind', data.clusters.kind, 1);
+    const clusters = new THREE.Mesh(cg, this.mats.cluster);
+    clusters.frustumCulled = false;
+    clusters.visible = data.clusters.count > 0;
+
+    const litG = leafGeometry();
+    attachLeafInstances(litG, data.litter);
+    const litter = new THREE.Mesh(litG, this.mats.leaf);
+    litter.frustumCulled = false;
+    litter.visible = data.litter.count > 0;
+
+    this.scene.add(trunks, leaves, clusters, litter);
+    this.forest = {
+      trunks,
+      leaves,
+      clusters,
+      litter,
+      counts: {
+        trunks: data.trunks.count,
+        leaves: data.leaves.count,
+        clusters: data.clusters.count,
+        litter: data.litter.count,
+      },
+      buildMs,
+    };
+    return data;
   }
 
   _layoutShafts(sunDir) {
@@ -430,6 +481,7 @@ export class World {
     g.uSoil.value.set(vis.ground.soil);
     g.uPath.value.set(vis.ground.path);
     g.uWet.value = vis.ground.wet;
+    this.baseWet = vis.ground.wet;
     g.uLitter.value = vis.ground.litter;
     g.uLitterCol.value.setHSL((S.litterHue[0] + S.litterHue[1]) / 2 / 360, 0.55, 0.36, THREE.SRGBColorSpace);
 
@@ -442,12 +494,18 @@ export class World {
     t.uBarkB.value.set(S.bark[1]);
     t.uBarkC.value.set(S.bark[2]);
 
-    const tex = leafTexture(vis.species);
+    const size = TEXTURE_SIZES[this.tier];
+    const tex = leafTexture(vis.species, size);
+    const ctex = clusterTexture(vis.species, size);
     M.leaf.uniforms.uLeaf.value = tex;
     M.leaf.uniforms.uAspect.value = S.leaf.aspect;
+    M.leaf.uniforms.uTexSize.value = size;
+    M.cluster.uniforms.uLeaf.value = ctex;
+    M.cluster.uniforms.uTexSize.value = size;
     const f = M.falling.uniforms;
     f.uLeaf.value = tex;
     f.uAspect.value = S.leaf.aspect;
+    f.uTexSize.value = size;
     f.uFallSpeed.value = vis.fall.speed;
     f.uFallSize.value = ((S.leaf.w[0] + S.leaf.w[1]) / 2) * (S.leaf.aspect > 2 ? 1.6 : 1.2);
 
@@ -632,6 +690,10 @@ export class World {
     M.rain.uniforms.uRain.value = Math.min(1, this.rainAmt * 1.3);
     M.ground.uniforms.uRain.value = this.rainAmt;
     M.water.uniforms.uRain.value = this.rainAmt;
+    const wet = Math.min(1, this.baseWet + this.rainAmt * 0.45);
+    M.leaf.uniforms.uWet.value = wet;
+    M.cluster.uniforms.uWet.value = wet;
+    M.falling.uniforms.uWet.value = wet;
     this.rain.geometry.instanceCount = Math.floor(RAIN_MAX * this.q.rain * Math.min(1, this.rainAmt * 1.4));
     M.fireflies.uniforms.uAmount.value = Math.min(1, insects * 1.4) * (this.sceneCfg ? this.sceneCfg.visual.fireflies : 0);
     M.falling.uniforms.uFallActive.value = clamp(0.3 + 0.7 * leaves, 0, 1) * (0.55 + 0.45 * this.gust);
