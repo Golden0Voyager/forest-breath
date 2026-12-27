@@ -9,6 +9,7 @@ import { makeShared } from './glsl.js';
 import { createMaterials, createBirdMaterial, createRingMaterial } from './materials.js';
 import { leafTexture, clusterTexture, TEXTURE_SIZES } from './textures.js';
 import { leafGeometryData } from './leafgeo.js';
+import { groundShadowTexture, GROUND_SHADOW_SIZE, GROUND_SHADOW_RADIUS } from './shadows.js';
 import { buildForest, SPECIES } from './forest.js';
 import { groundY, creekX, WATER_LEVEL } from './terrain.js';
 import { mulberry32 } from '../audio/buffers.js';
@@ -70,6 +71,7 @@ export class World {
     this.tier = this.level;
     this.q = { ...QUALITY[this.level] };
     this.baseWet = 0;
+    this.groundShadowTex = null;
 
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -541,7 +543,13 @@ export class World {
     if (this.bloom) this.bloom.strength = vis.bloom;
     for (const r of this.rings) r.mesh.material.uniforms.uColor.value.set(vis.orb);
 
-    this._buildForest(sc);
+    const data = this._buildForest(sc);
+    if (this.groundShadowTex) this.groundShadowTex.dispose();
+    this.groundShadowTex = groundShadowTexture(data.trees, sh.uSunDir.value, { size: GROUND_SHADOW_SIZE, radius: GROUND_SHADOW_RADIUS });
+    sh.uGroundShadow.value = this.groundShadowTex;
+    sh.uGroundShadowSize.value = GROUND_SHADOW_RADIUS * 2;
+    sh.uGroundShadowAmt.value = 1;
+    sh.uDappleAmt.value = 1;
   }
 
   // ---------- 来自声音引擎的事件 ----------
