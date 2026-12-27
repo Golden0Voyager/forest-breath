@@ -16,8 +16,8 @@ function makeCanvas(size) {
 function paint(c, S, mode, bg = true) {
   if (mode) {
     const g = c.createLinearGradient(0, S, 0, 0);
-    g.addColorStop(0, '#a8a8a2');
-    g.addColorStop(0.35, '#e6e6e1');
+    g.addColorStop(0, '#d2d2cc');
+    g.addColorStop(0.35, '#f0f0eb');
     g.addColorStop(1, '#ffffff');
     c.fillStyle = g;
     c.strokeStyle = 'rgba(0,0,0,0.22)';
@@ -287,8 +287,8 @@ export function clusterTexture(shape, size = 512) {
   const ca = a.getContext('2d', { willReadFrequently: true });
   const cc = c.getContext('2d', { willReadFrequently: true });
   ca.clearRect(0, 0, size, size);
-  // 叶色画布以中灰打底：叶片的 shade 越低混入越多底色，看起来更暗
-  cc.fillStyle = '#5a5a5a';
+  // 叶色画布以浅灰打底：叶片的 shade 略低时轻微变暗，避免整簇发闷
+  cc.fillStyle = '#c8c8c8';
   cc.fillRect(0, 0, size, size);
   for (const leaf of clusterLayout(shape)) {
     const px = (0.5 + leaf.x) * size;
