@@ -3,6 +3,13 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { groundShadowData, GROUND_SHADOW_RADIUS, makeShadowMatrix } from '../src/scene/shadows.js';
 
+test('groundShadowData：太阳过低或零向量时安全返回全亮', () => {
+  for (const sun of [[1, 0.02, 0], [0, 0, 0], [0.5, -1, 0.2]]) {
+    const data = groundShadowData([{ x: 0, y: 0, z: 0, h: 10, crown: { x: 0, y: 8, z: 0, r: 3 } }], sun);
+    assert.ok(data.every((v) => v === 255));
+  }
+});
+
 test('makeShadowMatrix 把观察中心映射到阴影裁剪空间内', () => {
   const m = makeShadowMatrix([0, 1, 0], [0, 6, 0], 46);
   const p = new THREE.Vector3(0, 6, 0).applyMatrix4(m);
