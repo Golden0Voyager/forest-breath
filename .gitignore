@@ -6,3 +6,4 @@ shots/
 .box-agent-scratch/
 .env
 *.log
+.worktrees/
