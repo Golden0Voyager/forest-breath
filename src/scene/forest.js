@@ -134,6 +134,19 @@ class Builder {
     this.tube(bezier3(a, c, b, n), r0, r1, tree, seed, flare, radial);
   }
 
+  /** 多段贝塞尔合成一条连续管：交界处共用环，避免分段之间出现楔形缝隙，半径平滑过渡。 */
+  tubeChain(segs, rStart, rMid, rEnd, tree, seed, flare = 0, n = 4, radial = 7) {
+    let pts = [];
+    for (let i = 0; i < segs.length; i++) {
+      const [a, c, b] = segs[i];
+      const part = bezier3(a, c, b, n);
+      pts = i === 0 ? pts.concat(part) : pts.concat(part.slice(1));
+    }
+    const sm = (x) => x * x * (3 - 2 * x);
+    const profile = (t) => (t < 0.5 ? lerp(rStart, rMid, sm(t * 2)) : lerp(rMid, rEnd, sm((t - 0.5) * 2)));
+    emitTube(this.tubes, pts, rStart, rEnd, { tree: [tree.x, tree.y, tree.z, tree.h], seed, flare }, { radial, rootFlare: flare, radiusAt: profile });
+  }
+
   /** 往叶片桶（或落叶桶）写一片叶：params = [size, phase, ao, flex]。 */
   _pushLeaf(s, cx, cy, cz, nx, ny, nz, ax, ay, az, size, phase, ao, flex, col, tree) {
     s.center.push(cx, cy, cz);
@@ -254,10 +267,11 @@ function trunkCurve(B, rng, tree, p, y, H, r0, r1, bend = 0.6) {
   const m = [p.x + lx * 0.5 + bx * 0.5, y + H * 0.48, p.z + lz * 0.5 + bz * 0.5];
   const top = [p.x + lx, y + H, p.z + lz];
   const rMid = lerp(r0, r1, 0.45);
-  B.tubeBezier(a, [a[0] - bx * 0.3, a[1] + H * 0.24, a[2] - bz * 0.3], m, r0, rMid, tree, rng(), 0.6, 4, 7);
-  B.tubeBezier(m, [top[0] + bx * 0.3, lerp(m[1], top[1], 0.55), top[2] + bz * 0.3], top, rMid, r1, tree, rng(), 0, 4, 7);
-  const pts = bezier3(a, [a[0] - bx * 0.3, a[1] + H * 0.24, a[2] - bz * 0.3], m, 8);
-  return { top, pts: pts.concat(bezier3(m, [top[0] + bx * 0.3, lerp(m[1], top[1], 0.55), top[2] + bz * 0.3], top, 8).slice(1)) };
+  const c1 = [a[0] - bx * 0.3, a[1] + H * 0.24, a[2] - bz * 0.3];
+  const c2 = [top[0] + bx * 0.3, lerp(m[1], top[1], 0.55), top[2] + bz * 0.3];
+  B.tubeChain([[a, c1, m], [m, c2, top]], r0, rMid, r1, tree, rng(), 0.6, 4, 7);
+  const pts = bezier3(a, c1, m, 8).concat(bezier3(m, c2, top, 8).slice(1));
+  return { top, pts };
 }
 
 // 某个 LOD 下的一簇叶片：沿簇主轴 + 向外/向上偏置 + 少量随机抖动
@@ -461,8 +475,7 @@ function pine(B, rng, S, q, tier) {
         const c1 = [base[0] + dx * L * 0.25, base[1] + droop * L * 0.3, base[2] + dz * L * 0.25];
         const c2 = [base[0] + dx * L * 0.78, base[1] + droop * L * 0.6 + L * 0.05, base[2] + dz * L * 0.78];
         const r0 = 0.028 + 0.035 * (1 - levelT);
-        B.tubeBezier(base, c1, m, r0, r0 * 0.65, tree, rng(), 0, 3, 5);
-        B.tubeBezier(m, c2, end, r0 * 0.65, 0.01, tree, rng(), 0, 3, 5);
+        B.tubeChain([[base, c1, m], [m, c2, end]], r0, r0 * 0.65, 0.01, tree, rng(), 0, 3, 5);
         const nc = Math.max(2, Math.round((2 + L * 1.6) * (d < 32 ? 1 : 0.6)));
         for (let j = 0; j < nc; j++) {
           const s = 0.3 + (0.7 * j) / Math.max(1, nc - 1) + (rng() - 0.5) * 0.08;
@@ -507,8 +520,9 @@ function crownTree(B, rng, S, q, tier, p, o) {
   const bendX = (rng() - 0.5) * 0.5;
   const bendZ = (rng() - 0.5) * 0.5;
   const mid = [lerp(a0[0], F[0], 0.5) + bendX, lerp(a0[1], F[1], 0.5), lerp(a0[2], F[2], 0.5) + bendZ];
-  B.tubeBezier(a0, [a0[0] - bendX, a0[1] + forkH * 0.25, a0[2] - bendZ], mid, r, r * 0.82, tree, rng(), 0.6, 4, 7);
-  B.tubeBezier(mid, [F[0] + bendX * 0.5, lerp(mid[1], F[1], 0.6), F[2] + bendZ * 0.5], F, r * 0.82, r * 0.62, tree, rng(), 0, 4, 7);
+  const cA = [a0[0] - bendX, a0[1] + forkH * 0.25, a0[2] - bendZ];
+  const cB = [F[0] + bendX * 0.5, lerp(mid[1], F[1], 0.6), F[2] + bendZ * 0.5];
+  B.tubeChain([[a0, cA, mid], [mid, cB, F]], r, r * 0.82, r * 0.62, tree, rng(), 0.6, 4, 7);
 
   const rx = o.rx[0] + rng() * (o.rx[1] - o.rx[0]);
   const ry = (H - forkH) * 0.95;
