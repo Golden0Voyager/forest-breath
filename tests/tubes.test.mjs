@@ -15,7 +15,7 @@ test('emitTube 生成收细、带根部外扩与流量属性的管', () => {
   const pts = bezier3([0, 0, 0], [0.3, 1, 0], [0.6, 2, 0], 5);
   emitTube(out, pts, 0.2, 0.02, { tree: [1, 0, 2, 8], seed: 0.4 }, { radial: 7 });
   const buf = finishTubeBuffers(out);
-  assert.equal(buf.count, 6 * 7);
+  assert.equal(buf.count, 6 * (7 + 1));
   assert.equal(buf.index.length, 5 * 7 * 6);
   assert.equal(buf.tree.length, buf.count * 4);
   assert.equal(buf.bark.length, buf.count * 2);
@@ -30,14 +30,49 @@ test('emitTube 生成收细、带根部外扩与流量属性的管', () => {
   }
   // 环半径相对各环中心：第一环因根部外扩大于 r0，最后一环接近 r1
   const rAt = (ring, i) => Math.hypot(
-    buf.position[(ring * 7 + i) * 3] - pts[ring][0],
-    buf.position[(ring * 7 + i) * 3 + 1] - pts[ring][1],
-    buf.position[(ring * 7 + i) * 3 + 2] - pts[ring][2],
+    buf.position[(ring * 8 + i) * 3] - pts[ring][0],
+    buf.position[(ring * 8 + i) * 3 + 1] - pts[ring][1],
+    buf.position[(ring * 8 + i) * 3 + 2] - pts[ring][2],
   );
   assert.ok(rAt(0, 0) > 0.2);
   assert.ok(rAt(5, 0) < 0.04);
   assert.equal(buf.flow[0 * 2], 0);
   assert.ok(buf.flow[(buf.count - 1) * 2] > 0.99);
+
+  // 接缝两端顶点（k=0 与 k=7）位置/法线重合，u 分别为 0 与 1
+  for (let r = 0; r < 6; r++) {
+    const a = r * 8;
+    const b = r * 8 + 7;
+    assert.equal(buf.uv[a * 2], 0);
+    assert.ok(Math.abs(buf.uv[b * 2] - 1) < 1e-6);
+    for (let c = 0; c < 3; c++) {
+      assert.ok(Math.abs(buf.position[a * 3 + c] - buf.position[b * 3 + c]) < 1e-6);
+      assert.ok(Math.abs(buf.normal[a * 3 + c] - buf.normal[b * 3 + c]) < 1e-6);
+    }
+  }
+
+  // 接缝四边形 u 不回折，且三角形绕序朝外
+  for (let t = 0; t < buf.index.length; t += 6) {
+    const ua = buf.uv[buf.index[t] * 2];
+    const ub = buf.uv[buf.index[t + 1] * 2];
+    assert.ok(ub >= ua - 1e-6, `接缝 u 不得回绕：ua=${ua}, ub=${ub}`);
+    assert.ok(ub - ua <= 1 / 7 + 1e-6);
+  }
+  for (let t = 0; t < buf.index.length; t += 3) {
+    const i0 = buf.index[t] * 3;
+    const i1 = buf.index[t + 1] * 3;
+    const i2 = buf.index[t + 2] * 3;
+    const ax = buf.position[i1] - buf.position[i0];
+    const ay = buf.position[i1 + 1] - buf.position[i0 + 1];
+    const az = buf.position[i1 + 2] - buf.position[i0 + 2];
+    const bx = buf.position[i2] - buf.position[i0];
+    const by = buf.position[i2 + 1] - buf.position[i0 + 1];
+    const bz = buf.position[i2 + 2] - buf.position[i0 + 2];
+    const cx = ay * bz - az * by;
+    const cy = az * bx - ax * bz;
+    const cz = ax * by - ay * bx;
+    assert.ok(cx * buf.normal[i0] + cy * buf.normal[i0 + 1] + cz * buf.normal[i0 + 2] > 0);
+  }
 });
 
 test('finishTubeBuffers 在空缓冲上返回空数组', () => {
