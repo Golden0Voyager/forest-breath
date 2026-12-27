@@ -215,7 +215,6 @@ function frame(now) {
   last = now;
   const b = breath.update(clock());
   if (b) ui.setBreathState(b);
-  world.setBreath(b ? b.value : 0, !!b);
   engine.update(world.camera);
   world.update(dt, started ? engine : null);
   ui.setLevel(engine.vis.level);

@@ -81,9 +81,6 @@ export class World {
     this.parTX = 0;
     this.parTY = 0;
     this.lastDrag = -100;
-    this.breath = 0;
-    this.breathOn = false;
-    this.orbAmt = 0;
     this.flashAt = -100;
     this.fps = 60;
     this._ft = 0;
@@ -307,13 +304,8 @@ export class World {
       this.birds.push({ mesh, active: false, t0: 0, dur: 1, end: 0, from: null, to: null, vel: new THREE.Vector3() });
     }
 
-    // 呼吸光球与颂钵光环
+    // 颂钵光环
     const plane = new THREE.PlaneGeometry(1, 1);
-    this.orb = new THREE.Mesh(plane, M.orb);
-    this.orb.frustumCulled = false;
-    this.orb.renderOrder = 6;
-    this.orb.visible = false;
-    s.add(this.orb);
     this.rings = [];
     for (let i = 0; i < 4; i++) {
       const mesh = new THREE.Mesh(plane, createRingMaterial());
@@ -489,7 +481,6 @@ export class World {
 
     this.renderer.toneMappingExposure = vis.exposure;
     if (this.bloom) this.bloom.strength = vis.bloom;
-    M.orb.uniforms.uColor.value.set(vis.orb);
     for (const r of this.rings) r.mesh.material.uniforms.uColor.value.set(vis.orb);
 
     this._buildForest(sc);
@@ -571,11 +562,6 @@ export class World {
       }
     }
     return best;
-  }
-
-  setBreath(value, on) {
-    this.breath = value;
-    this.breathOn = on;
   }
 
   // ---------- 输入 ----------
@@ -667,22 +653,6 @@ export class World {
     this.camera.position.set(Math.sin(t * 0.13) * 0.05, this.eyeY + bob, Math.cos(t * 0.11) * 0.05);
     this.camera.rotation.set(this.pitch + (this.reducedMotion ? 0 : Math.sin(t * 0.06) * 0.02) - this.parY * 0.03, this.yaw + sway - this.parX * 0.06, 0);
 
-    // 呼吸：光球大小、视野与雾的浓淡一起起伏
-    const orbTarget = this.breathOn ? 0.22 + 0.45 * this.breath : 0;
-    this.orbAmt += (orbTarget - this.orbAmt) * (1 - Math.exp(-dt * 3));
-    const bv = this.breathOn ? this.breath - 0.5 : 0;
-    this.breathVis = (this.breathVis || 0) + (bv - (this.breathVis || 0)) * (1 - Math.exp(-dt * 2));
-    const fov = 62 + this.breathVis * 1.4;
-    if (Math.abs(fov - this.camera.fov) > 0.01) {
-      this.camera.fov = fov;
-      this.camera.updateProjectionMatrix();
-    }
-    sh.uFogDensity.value = this.fogDensity * (1 - this.breathVis * 0.16);
-    this.orb.visible = this.orbAmt > 0.01;
-    if (this.orb.visible) {
-      M.orb.uniforms.uOpacity.value = this.orbAmt * (1 - this.fade);
-      M.orb.uniforms.uScale.value = 0.9 + this.breath * 1.7;
-    }
     this.camera.updateMatrixWorld();
 
     // 飞鸟
