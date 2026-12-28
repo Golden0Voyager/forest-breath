@@ -711,7 +711,7 @@ function pine(B, rng, S, q, tier, sunL) {
     computeSiteSunOcc(sites, sunL, crown.r);
 
     if (level === 0) {
-      for (const s of sites) emitPineCrossCards(B, rng, s, B.cardBaseW * 1.2, colorFn, tree);
+      for (const s of sites) emitPineCrossCards(B, rng, s, B.cardBaseW * 0.75, colorFn, tree);
       // 近景松也铺少量 kind=3 内层卡补齐冠层厚度（不占 D0 交叉卡预算）
       emitCardsDense(B, rng, crown, sites, sites.length * 0.85 * k, B.cardBaseW * 0.85, 3, colorFn, tree, 0.15);
     } else {
@@ -966,6 +966,8 @@ const BUILDERS = { bamboo, pine, maple, birch, broadleaf };
 
 // 实例数缩放系数（由目标投影叶面积 Σsize²×alphaCov 标定，卡尺寸不变）
 const SPRAY_COUNT_SCALE = { maple: 1.3091, pine: 1.4429, birch: 4.8689, bamboo: 0.9516, broadleaf: 2.1938 };
+// medium/low（含移动端默认中档）采用独立的保守实例数系数，避免高画质密度外溢到移动端
+const NON_HIGH_SCALE = { maple: 0.85, pine: 1.05, bamboo: 0.58, birch: 2.4, broadleaf: 1.35 };
 
 const LITTER_TREE = { x: 0, y: 0, z: 0, h: 1000 };
 
@@ -975,7 +977,7 @@ export function buildForest(speciesId, q = 1, water = false, tier = 'high', sunD
   const sunL = parseSunDir(sunDir);
   const rng = mulberry32(hashString(speciesId) + 11);
   const B = new Builder(speciesId);
-  B.countScale = SPRAY_COUNT_SCALE[speciesId] ?? 1;
+  B.countScale = tier === 'high' ? (SPRAY_COUNT_SCALE[speciesId] ?? 1) : (NON_HIGH_SCALE[speciesId] ?? 1);
   BUILDERS[speciesId](B, rng, S, q, tier, sunL);
   litter(B, rng, S, q, water, sunL);
   return B.finish();
