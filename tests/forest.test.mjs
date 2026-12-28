@@ -8,11 +8,11 @@ const ALL = Object.keys(SPECIES);
 const finite = (arr) => { for (const v of arr) assert.ok(Number.isFinite(v), `存在非有限数值 ${v}`); };
 
 const TRUNK_BUDGET = { pine: 95000, bamboo: 62000, maple: 34000, birch: 36000, broadleaf: 43000 };
-const CLUSTER_BUDGET = { maple: 17000, pine: 20000, bamboo: 24000, birch: 28000, broadleaf: 26000 };
-const MEDIUM_CLUSTER_CAP = { maple: 9000, pine: 9000, bamboo: 14000, birch: 11000, broadleaf: 13000 };
+const CLUSTER_BUDGET = { maple: 15500, pine: 19500, bamboo: 21000, birch: 22500, broadleaf: 17000 };
+const MEDIUM_CLUSTER_CAP = { maple: 8000, pine: 8000, bamboo: 12500, birch: 10000, broadleaf: 11500 };
 // 来自修订后 spec 的字面量（不引用源码导出对象做自证分母）：
-const LITERAL_MEAN_SPAN = { maple: 0.161, birch: 0.0623, bamboo: 0.029, broadleaf: 0.0852, pine: 0.0594 };
-const LITERAL_TARGET_SPAN = { maple: 0.14, birch: 0.042, bamboo: 0.022, broadleaf: 0.095, pine: 0.075 };
+const LITERAL_MEAN_SPAN = { maple: 0.161, birch: 0.0623, bamboo: 0.029, broadleaf: 0.0852, pine: 0.0956 };
+const LITERAL_TARGET_SPAN = { maple: 0.14, birch: 0.042, bamboo: 0.022, broadleaf: 0.08, pine: 0.085 };
 const LEAF_BUDGET = { maple: 8000, pine: 0, bamboo: 15000, birch: 12000, broadleaf: 8000 };
 
 test('lodTier 按距离分三档', () => {
@@ -150,7 +150,7 @@ for (const id of ALL) {
     const crossSizes = byKind.get(2) || [];
     if (crossSizes.length) {
       const meanCrossSize = crossSizes.reduce((a, b) => a + b, 0) / crossSizes.length;
-      assert.ok(meanCrossSize < 1.05, `松 kind=2 交叉卡平均卡宽 ${meanCrossSize} 过大（字面量上限 1.05m）`);
+      assert.ok(meanCrossSize < 0.85, `松 kind=2 交叉卡平均卡宽 ${meanCrossSize} 过大（字面量上限 0.85m）`);
     }
 
     const ratioRange = { 0: [0.9, 1.12], 1: [1.1, 1.4], 3: [0.78, 1.0] };
