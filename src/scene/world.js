@@ -1,14 +1,12 @@
 // 三维世界：渲染器、镜头、森林与各种环境元素，以及与声音引擎的同步。
 
 import * as THREE from 'three';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { makeShared } from './glsl.js';
 import { createMaterials, createBirdMaterial, createRingMaterial } from './materials.js';
-import { leafTexture, clusterTexture, TEXTURE_SIZES } from './textures.js';
-import { leafGeometryData } from './leafgeo.js';
+import { createForestComposer, disposeForestComposer } from './post.js';
+import { leafTexture, clusterTexture, barkTexture, barkTwigTexture, groundDetailTexture, noiseTexture, hasTexture, TEXTURE_SIZES } from './textures.js';
+import { leafGeometryData, clusterCardGeometry } from './leafgeo.js';
+import { barkTileHeight } from './barkfield.js';
 import {
   groundShadowTexture,
   GROUND_SHADOW_SIZE,
@@ -16,13 +14,14 @@ import {
   SHADOW_MAP_SIZE,
   SHADOW_RADIUS,
   SHADOW_CENTER,
-  WHITE_RGBA,
   makeShadowCamera,
+  createShadowFallbackTarget,
+  disposeShadowTarget,
   makeShadowMatrix,
   createShadowTarget,
 } from './shadows.js';
 import { buildForest, SPECIES } from './forest.js';
-import { groundY, creekX, WATER_LEVEL } from './terrain.js';
+import { buildGroundGeometry, groundY, creekX, WATER_LEVEL } from './terrain.js';
 import { mulberry32 } from '../audio/buffers.js';
 import { clamp, lerp } from '../util/math.js';
 
@@ -43,8 +42,19 @@ const _clearCol = new THREE.Color();
 function quad() {
   const g = new THREE.InstancedBufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute([-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0], 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1], 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 1], 2));
   g.setIndex([0, 1, 2, 0, 2, 3]);
+  return g;
+}
+
+function clusterCardBufferGeometry() {
+  const d = clusterCardGeometry();
+  const g = new THREE.InstancedBufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(d.position, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(d.normal, 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(d.uv, 2));
+  g.setIndex(new THREE.BufferAttribute(d.index, 1));
   return g;
 }
 
@@ -85,6 +95,12 @@ export class World {
     this.baseWet = 0;
     this.groundShadowTex = null;
     this.shadowRT = null;
+    this.shadowFallbackRT = null;
+    this.composerBundle = null;
+    this.lastApplyMs = 0;
+    this._preheatScheduled = false;
+    this._preheatTick = 0;
+    this._composerFailed = false;
 
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -97,7 +113,11 @@ export class World {
     this.eyeY = groundY(0, 0) + 1.66;
 
     this.shared = makeShared();
+    this.shadowFallbackRT = createShadowFallbackTarget(renderer);
+    this.shared.uShadowMap.value = this.shadowFallbackRT.depthTexture;
+    this.shared.uNoiseTex.value = noiseTexture();
     this.mats = createMaterials(this.shared);
+    this.mats.ground.uniforms.uGroundDetail.value = groundDetailTexture(1024);
 
     this.time = 0;
     this.gust = 0.3;
@@ -144,11 +164,12 @@ export class World {
     this.sky.renderOrder = -10;
     s.add(this.sky);
 
-    const gg = new THREE.PlaneGeometry(240, 240, 200, 200);
-    gg.rotateX(-Math.PI / 2);
-    const pos = gg.attributes.position;
-    for (let i = 0; i < pos.count; i++) pos.setY(i, groundY(pos.getX(i), pos.getZ(i)));
-    gg.computeVertexNormals();
+    const gd = buildGroundGeometry();
+    const gg = new THREE.BufferGeometry();
+    gg.setAttribute('position', new THREE.BufferAttribute(gd.position, 3));
+    gg.setAttribute('normal', new THREE.BufferAttribute(gd.normal, 3));
+    gg.setAttribute('uv', new THREE.BufferAttribute(gd.uv, 2));
+    gg.setIndex(new THREE.BufferAttribute(gd.index, 1));
     this.ground = new THREE.Mesh(gg, M.ground);
     this.ground.frustumCulled = false;
     s.add(this.ground);
@@ -175,36 +196,53 @@ export class World {
     this.water.frustumCulled = false;
     s.add(this.water);
 
-    // 草
+    // 草：丛生草丛（tussock），每丛叶片向外披散并共用丛心位置
     const GN = 28000;
     const blade = new THREE.InstancedBufferGeometry();
-    blade.setAttribute('position', new THREE.Float32BufferAttribute([-0.5, 0, 0, 0.5, 0, 0, -0.4, 0.35, 0, 0.4, 0.35, 0, -0.22, 0.7, 0, 0.22, 0.7, 0, 0, 1, 0], 3));
-    blade.setIndex([0, 1, 2, 1, 3, 2, 2, 3, 4, 3, 5, 4, 4, 5, 6]);
+    blade.setAttribute('position', new THREE.Float32BufferAttribute([-0.5, 0, 0, 0.5, 0, 0, -0.35, 0.45, 0, 0.35, 0.45, 0, 0, 1, 0], 3));
+    blade.setIndex([0, 1, 2, 1, 3, 2, 2, 3, 4]);
     const gp = new Float32Array(GN * 3);
-    const gpr = new Float32Array(GN * 3);
+    const gpr = new Float32Array(GN * 4);
     const gc = new Float32Array(GN * 3);
     let gi = 0;
-    for (let i = 0; i < GN * 3 && gi < GN; i++) {
-      const r = 23 * Math.pow(rng(), 0.62);
-      const a = rng() * TAU;
-      const x = Math.cos(a) * r;
-      const z = Math.sin(a) * r;
-      const cd = Math.abs(x - creekX(z));
-      if (cd < 2.5) continue;
-      if (cd < 3.4 && rng() < 0.6) continue;
-      gp[gi * 3] = x;
-      gp[gi * 3 + 1] = groundY(x, z) - 0.02;
-      gp[gi * 3 + 2] = z;
-      gpr[gi * 3] = 0.6 + rng() * 0.8;
-      gpr[gi * 3 + 1] = rng() * TAU;
-      gpr[gi * 3 + 2] = rng() * TAU;
-      gc[gi * 3] = rng();
-      gc[gi * 3 + 1] = rng();
-      gc[gi * 3 + 2] = rng();
-      gi++;
+    const TUSSOCKS = 4200;
+    for (let t = 0; t < TUSSOCKS && gi < GN; t++) {
+      let cx = 0;
+      let cz = 0;
+      let found = false;
+      for (let attempt = 0; attempt < 6; attempt++) {
+        const r = 22 * Math.pow(rng(), 0.65);
+        const a = rng() * TAU;
+        cx = Math.cos(a) * r;
+        cz = Math.sin(a) * r;
+        const cd = Math.abs(cx - creekX(cz));
+        if (cd >= 2.5 && (cd >= 3.4 || rng() >= 0.6)) {
+          found = true;
+          break;
+        }
+      }
+      if (!found) continue;
+      const nBlades = 6 + Math.floor(rng() * 3);
+      for (let b = 0; b < nBlades && gi < GN; b++) {
+        const ox = (rng() - 0.5) * 0.12;
+        const oz = (rng() - 0.5) * 0.12;
+        const x = cx + ox;
+        const z = cz + oz;
+        gp[gi * 3] = x;
+        gp[gi * 3 + 1] = groundY(x, z) - 0.02;
+        gp[gi * 3 + 2] = z;
+        gpr[gi * 4] = 0.55 + rng() * 0.65;
+        gpr[gi * 4 + 1] = Math.atan2(oz, ox) + (rng() - 0.5) * 0.7;
+        gpr[gi * 4 + 2] = rng() * TAU;
+        gpr[gi * 4 + 3] = 0.25 + rng() * 0.5;
+        gc[gi * 3] = rng();
+        gc[gi * 3 + 1] = rng();
+        gc[gi * 3 + 2] = rng();
+        gi++;
+      }
     }
     instAttr(blade, 'aPos', gp, 3);
-    instAttr(blade, 'aParams', gpr, 3);
+    instAttr(blade, 'aParams', gpr, 4);
     instAttr(blade, 'aColor', gc, 3);
     this.grassCount = gi;
     this.grass = new THREE.Mesh(blade, M.grass);
@@ -366,7 +404,7 @@ export class World {
     }
     const vis = sc.visual;
     const t0 = performance.now();
-    const data = buildForest(vis.species, this.q.leaf, vis.water, this.tier);
+    const data = buildForest(vis.species, this.q.leaf, vis.water, this.tier, this.shared.uSunDir.value);
     const buildMs = performance.now() - t0;
     this.trees = data.trees;
 
@@ -375,7 +413,7 @@ export class World {
     tg.setAttribute('normal', new THREE.BufferAttribute(data.trunks.normal, 3));
     tg.setAttribute('uv', new THREE.BufferAttribute(data.trunks.uv, 2));
     tg.setAttribute('aTree', new THREE.BufferAttribute(data.trunks.tree, 4));
-    tg.setAttribute('aBark', new THREE.BufferAttribute(data.trunks.bark, 2));
+    tg.setAttribute('aBark', new THREE.BufferAttribute(data.trunks.bark, 4));
     tg.setAttribute('aFlow', new THREE.BufferAttribute(data.trunks.flow, 2));
     tg.setIndex(new THREE.BufferAttribute(data.trunks.index, 1));
     const trunks = new THREE.Mesh(tg, this.mats.trunk);
@@ -387,14 +425,14 @@ export class World {
     leaves.frustumCulled = false;
     leaves.visible = data.leaves.count > 0;
 
-    const cg = quad();
+    const cg = clusterCardBufferGeometry();
     attachLeafInstances(cg, data.clusters);
     instAttr(cg, 'aKind', data.clusters.kind, 1);
     const clusters = new THREE.Mesh(cg, this.mats.cluster);
     clusters.frustumCulled = false;
     clusters.visible = data.clusters.count > 0;
 
-    const litG = leafGeometry();
+    const litG = quad();
     attachLeafInstances(litG, data.litter);
     const litter = new THREE.Mesh(litG, this.mats.leaf);
     litter.frustumCulled = false;
@@ -419,13 +457,13 @@ export class World {
   }
 
   // 每场景只渲染一次的静态太阳阴影图；降级/中低画质/RT 异常时安全回退烘焙地面树影，绝不向外抛异常
+  // uShadowMap 始终绑定带 LessEqualCompare 的 DepthTexture：成功为 rt.depthTexture，其余为常驻预清的 shadowFallbackRT.depthTexture
   _buildSunShadow() {
     const sh = this.shared;
-    sh.uShadowMap.value = WHITE_RGBA;
-    if (this.shadowRT) {
-      this.shadowRT.dispose();
-      this.shadowRT = null;
-    }
+    sh.uShadowMap.value = this.shadowFallbackRT.depthTexture;
+    const oldRT = this.shadowRT;
+    this.shadowRT = null;
+    disposeShadowTarget(oldRT);
     if (this.tier !== 'high' || !this.q.shadows) return;
 
     const r = this.renderer;
@@ -478,13 +516,13 @@ export class World {
     }
 
     if (!ok || !rt) {
-      if (rt) rt.dispose();
+      disposeShadowTarget(rt);
       this.shadowRT = null;
-      sh.uShadowMap.value = WHITE_RGBA;
+      sh.uShadowMap.value = this.shadowFallbackRT.depthTexture;
       return;
     }
 
-    sh.uShadowMap.value = rt.texture;
+    sh.uShadowMap.value = rt.depthTexture;
     sh.uShadowMatrix.value.copy(makeShadowMatrix(sh.uSunDir.value, SHADOW_CENTER, SHADOW_RADIUS));
     sh.uShadowTexel.value = 1 / SHADOW_MAP_SIZE;
     this.shadowRT = rt;
@@ -547,6 +585,8 @@ export class World {
   }
 
   _applyScene(sc) {
+    const _t0 = performance.now();
+    this._composerFailed = false;
     const vis = sc.visual;
     const S = SPECIES[vis.species];
     const sh = this.shared;
@@ -594,22 +634,48 @@ export class World {
     const size = TEXTURE_SIZES[this.tier];
     const tex = leafTexture(vis.species, size);
     const ctex = clusterTexture(vis.species, size);
+    const leafAlpha = 0.36;
+    const clusterAlpha = 0.38;
+    const mipBoost = vis.species === 'pine' ? 0.16 : 0.12;
     M.leaf.uniforms.uLeaf.value = tex;
     M.leaf.uniforms.uAspect.value = S.leaf.aspect;
     M.leaf.uniforms.uTexSize.value = size;
+    M.leaf.uniforms.uAlphaTest.value = leafAlpha;
+    M.leaf.uniforms.uMipAlphaBoost.value = mipBoost;
     M.cluster.uniforms.uLeaf.value = ctex;
     M.cluster.uniforms.uTexSize.value = size;
+    M.cluster.uniforms.uAlphaTest.value = clusterAlpha;
+    M.cluster.uniforms.uMipAlphaBoost.value = mipBoost;
+    const crop = ctex.userData.crop || [0, 0, 1, 1];
+    M.cluster.uniforms.uUvRect.value.set(crop[0], crop[1], crop[2], crop[3]);
+
     M.shadowLeaf.uniforms.uLeaf.value = tex;
     M.shadowLeaf.uniforms.uAspect.value = S.leaf.aspect;
-    M.shadowCluster.uniforms.uLeaf.value = ctex;
     M.shadowLeaf.uniforms.uTexSize.value = size;
+    M.shadowLeaf.uniforms.uAlphaTest.value = M.leaf.uniforms.uAlphaTest.value;
+    M.shadowLeaf.uniforms.uMipAlphaBoost.value = M.leaf.uniforms.uMipAlphaBoost.value;
+    M.shadowCluster.uniforms.uLeaf.value = ctex;
     M.shadowCluster.uniforms.uTexSize.value = size;
+    M.shadowCluster.uniforms.uAlphaTest.value = M.cluster.uniforms.uAlphaTest.value;
+    M.shadowCluster.uniforms.uMipAlphaBoost.value = M.cluster.uniforms.uMipAlphaBoost.value;
+    M.shadowCluster.uniforms.uUvRect.value.copy(M.cluster.uniforms.uUvRect.value);
+
+    const tb = M.trunk.uniforms;
+    tb.uBarkTex.value = barkTexture(vis.species, size);
+    tb.uBarkTwigTex.value = barkTwigTexture(vis.species, size);
+    tb.uBarkTileW.value = 0.55;
+    tb.uBarkTileH.value = barkTileHeight(vis.species);
+    tb.uBarkNormalStr.value = ({ bamboo: 0.55, pine: 1.0, maple: 0.85, birch: 0.45, broadleaf: 0.85 })[vis.species] ?? 0.8;
+    tb.uMossColor.value.set(vis.ground.moss);
+
     const f = M.falling.uniforms;
     f.uLeaf.value = tex;
     f.uAspect.value = S.leaf.aspect;
     f.uTexSize.value = size;
+    f.uAlphaTest.value = leafAlpha;
+    f.uMipAlphaBoost.value = mipBoost;
     f.uFallSpeed.value = vis.fall.speed;
-    f.uFallSize.value = ((S.leaf.w[0] + S.leaf.w[1]) / 2) * (S.leaf.aspect > 2 ? 1.6 : 1.2);
+    f.uFallSize.value = S.fallQuadW ?? ((S.leaf.w[0] + S.leaf.w[1]) / 2);
 
     M.grass.uniforms.uGrassA.value.set(vis.grass.a);
     M.grass.uniforms.uGrassB.value.set(vis.grass.b);
@@ -640,7 +706,10 @@ export class World {
     this.falling.geometry.instanceCount = MAX_FALL + BURST;
 
     this.renderer.toneMappingExposure = vis.exposure;
-    if (this.bloom) this.bloom.strength = vis.bloom;
+    if (this.composerBundle) {
+      this.composerBundle.compositePass.uniforms.uExposure.value = vis.exposure;
+      this.composerBundle.compositePass.uniforms.uBloomStrength.value = vis.bloom;
+    }
     for (const r of this.rings) r.mesh.material.uniforms.uColor.value.set(vis.orb);
 
     const data = this._buildForest(sc);
@@ -649,6 +718,37 @@ export class World {
     sh.uGroundShadow.value = this.groundShadowTex;
     sh.uGroundShadowSize.value = GROUND_SHADOW_RADIUS * 2;
     this._applyShadowState();
+    this._scheduleTexturePreheat();
+    this.lastApplyMs = performance.now() - _t0;
+  }
+
+  // 空闲时逐个预生成尚未缓存的树种纹理并尝试上传 GPU；只写纹理缓存，绝不改当前场景 uniform/树数据
+  _scheduleTexturePreheat() {
+    if (this._preheatScheduled || typeof window === 'undefined') return;
+    const list = ['bamboo', 'pine', 'maple', 'birch', 'broadleaf'];
+    const size0 = TEXTURE_SIZES[this.tier] ?? 1024;
+    if (!list.some((id) => !hasTexture('bark', id, size0))) return;
+    this._preheatScheduled = true;
+    const cb = () => {
+      this._preheatScheduled = false;
+      if (typeof document !== 'undefined' && document.hidden) return;
+      if (this.fade > 0.05) {
+        this._scheduleTexturePreheat();
+        return;
+      }
+      const size = TEXTURE_SIZES[this.tier] ?? 1024;
+      const next = list.find((id) => !hasTexture('bark', id, size));
+      if (!next) return;
+      const texs = [leafTexture(next, size), clusterTexture(next, size), barkTexture(next, size), barkTwigTexture(next, size)];
+      try {
+        for (const tx of texs) this.renderer.initTexture(tx);
+      } catch {
+        /* 预上传失败不影响后续正常渲染绑定时的上传 */
+      }
+      this._scheduleTexturePreheat();
+    };
+    if (window.requestIdleCallback) window.requestIdleCallback(cb, { timeout: 2000 });
+    else setTimeout(cb, 1200);
   }
 
   // ---------- 来自声音引擎的事件 ----------
@@ -881,9 +981,31 @@ export class World {
     }
     sh.uFade.value = this.fade * this.fade * (3 - 2 * this.fade);
 
+    if (!this._preheatScheduled && this.fade < 0.05) {
+      this._preheatTick += dt;
+      if (this._preheatTick > 1.5) {
+        this._preheatTick = 0;
+        this._scheduleTexturePreheat();
+      }
+    }
+
     this._measure(dt);
-    if (this.q.bloom && this.composer) this.composer.render();
-    else this.renderer.render(this.scene, this.camera);
+    if (this.q.bloom && this.composer && this.composerBundle) {
+      this.composerBundle.compositePass.uniforms.uExposure.value = this.renderer.toneMappingExposure;
+      this.composerBundle.compositePass.uniforms.uBloomStrength.value = this.sceneCfg ? this.sceneCfg.visual.bloom : 0.3;
+      try {
+        this.composer.render();
+      } catch {
+        const bundle = this.composerBundle;
+        this.composer = null;
+        this.composerBundle = null;
+        disposeForestComposer(bundle);
+        this.q.bloom = false;
+        this.renderer.render(this.scene, this.camera);
+      }
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
   }
 
   /** 帧率过低时逐级降低分辨率并关闭辉光。 */
@@ -912,18 +1034,27 @@ export class World {
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
-    if (this.q.bloom && !this.composer) {
-      const rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: 4 });
-      this.composer = new EffectComposer(this.renderer, rt);
-      this.composer.addPass(new RenderPass(this.scene, this.camera));
-      this.bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.3, 0.7, 0.85);
-      this.composer.addPass(this.bloom);
-      this.composer.addPass(new OutputPass());
-      if (this.sceneCfg) this.bloom.strength = this.sceneCfg.visual.bloom;
+    if (this.q.bloom && !this.composer && !this._composerFailed) {
+      try {
+        const bundle = createForestComposer(this.renderer, this.scene, this.camera, w, h);
+        this.composerBundle = bundle;
+        this.composer = bundle.composer;
+        this.composer.setPixelRatio(pr);
+        this.composer.setSize(w, h);
+        bundle.compositePass.uniforms.uExposure.value = this.renderer.toneMappingExposure;
+        bundle.compositePass.uniforms.uBloomStrength.value = this.sceneCfg ? this.sceneCfg.visual.bloom : 0.3;
+      } catch {
+        this._composerFailed = true;
+        if (this.composerBundle) disposeForestComposer(this.composerBundle);
+        this.composerBundle = null;
+        this.composer = null;
+        this.q.bloom = false;
+      }
     }
     if (this.composer) {
       this.composer.setPixelRatio(pr);
       this.composer.setSize(w, h);
+      if (this.composerBundle) this.composerBundle.fxaaPass.uniforms.resolution.value.set(1 / (w * pr), 1 / (h * pr));
     }
     const scale = (h * pr) / (2 * Math.tan((this.camera.fov * Math.PI) / 360));
     this.mats.motes.uniforms.uScale.value = scale;
