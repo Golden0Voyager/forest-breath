@@ -40,6 +40,10 @@ export function packNormalShadeBuffer(cnData, caData, size) {
   return data;
 }
 
+export function hasTexture(family, shape = '', size = 0) {
+  return cache.has(textureCacheKey(family, shape, size));
+}
+
 function makeCanvas(size) {
   const c = document.createElement('canvas');
   c.width = c.height = size;
