@@ -703,11 +703,11 @@ function pine(B, rng, S, q, tier, sunL) {
     if (level === 0) {
       for (const s of sites) emitPineCrossCards(B, rng, s, B.cardBaseW, colorFn, tree);
       // 近景松也铺少量 kind=3 内层卡补齐冠层厚度（不占 D0 交叉卡预算）
-      emitCardsDense(B, rng, crown, sites, sites.length * 0.45 * k, B.cardBaseW * 0.85, 3, colorFn, tree, 0.15);
+      emitCardsDense(B, rng, crown, sites, sites.length * 0.85 * k, B.cardBaseW * 0.85, 3, colorFn, tree, 0.15);
     } else {
       const size = level === 1 ? B.cardBaseW : B.cardBaseW * 1.25;
       const kind = level === 1 ? 0 : 1;
-      const countMul = level === 2 ? 0.5 : 0.85;
+      const countMul = level === 2 ? 0.85 : 1.35;
       emitCardsDense(B, rng, crown, sites, sites.length * k * countMul, size, kind, colorFn, tree, 0.15);
     }
   }
@@ -727,7 +727,7 @@ function crownTree(B, rng, S, q, tier, p, o, speciesId, sunL) {
 
   const nSegT = d < 16 ? 3 : 2;
   const radialT = d < 16 ? 10 : d < 32 ? 6 : 5;
-  const { top, pts } = trunkCurve(B, rng, tree, p, y, H, r, r * 0.2, 0.6, nSegT, radialT, 0.6, 1);
+  const { top, pts } = trunkCurve(B, rng, tree, p, y, H, r, r * 0.07, 0.6, nSegT, radialT, 0.6, 1);
 
   const hue = o.hue(rng);
   const colorFn = (rr, sunOcc) => o.color(S, hue, rr, sunOcc);
@@ -739,12 +739,12 @@ function crownTree(B, rng, S, q, tier, p, o, speciesId, sunL) {
 
   for (let i = 0; i < nb; i++) {
     // 黄金角螺旋错位沿主干着生（不共点放射）
-    const tAttach = 0.3 + 0.36 * ((i + 0.3 + rng() * 0.4) / nb);
+    const tAttach = 0.3 + 0.53 * ((i + 0.3 + rng() * 0.4) / nb);
     const F = polyAt(pts, tAttach);
-    const fracH = clamp((tAttach - 0.3) / 0.36, 0, 1);
+    const fracH = clamp((tAttach - 0.3) / 0.53, 0, 1);
     const a = az0 + i * 2.3999632297 + (rng() - 0.5) * 0.5;
     const el = lerp(o.el[0], o.el[1], rng()) + fracH * 0.2;
-    const L = o.rx[0] * (1 + rng() * 0.32) * (1 - 0.35 * fracH) * lerp(o.len[0], o.len[1], rng());
+    const L = o.rx[0] * (1.05 + rng() * 0.35) * (1 - 0.42 * fracH * fracH) * lerp(o.len[0], o.len[1], rng());
     const dx = Math.cos(a) * Math.cos(el);
     const dy = Math.sin(el);
     const dz = Math.sin(a) * Math.cos(el);
@@ -795,7 +795,22 @@ function crownTree(B, rng, S, q, tier, p, o, speciesId, sunL) {
     }
   }
 
-  tree.crown = { x: top[0] * 0.5 + p.x * 0.5, y: y + H * 0.7, z: top[2] * 0.5 + p.z * 0.5, r: Math.max(o.rx[0], maxHoriz * 0.9) };
+  // 顶梢延长枝周围的叶簇锚点，包住主干顶端避免光杆出头
+  for (let k = 0; k < 10; k++) {
+    const tTop = 0.8 + (0.17 * k) / 9;
+    const P0 = polyAt(pts, tTop);
+    const aTop = k * 2.3999632297 + rng() * 0.4;
+    const rrTop = 0.22 + rng() * 0.5;
+    branchSites.push({
+      x: P0[0] + Math.cos(aTop) * rrTop,
+      y: P0[1] + (rng() - 0.3) * 0.3,
+      z: P0[2] + Math.sin(aTop) * rrTop,
+      d: norm(Math.cos(aTop) * 0.5, 0.85, Math.sin(aTop) * 0.5),
+      outer: true,
+    });
+  }
+
+  tree.crown = { x: top[0] * 0.5 + p.x * 0.5, y: y + H * 0.72, z: top[2] * 0.5 + p.z * 0.5, r: Math.max(o.rx[0], maxHoriz * 0.95) };
   const crown = tree.crown;
 
   // 合并候选锚点并统一计算一次受晒自遮蔽
@@ -821,12 +836,12 @@ function maple(B, rng, S, q, tier, sunL) {
     h: [8.5, 13.5],
     r: [0.2, 0.36],
     rx: [2.7, 4.1],
-    nb: [5, 7],
+    nb: [6, 8],
     el: [0.5, 1.05],
     len: [0.85, 1.12],
     droop: 0.2,
-    cardBudget: 270,
-    d2CountMul: 0.6,
+    cardBudget: 320,
+    d2CountMul: 0.68,
     outerCap: 100,
     droopBias: 0.22,
     style: 'maple',
@@ -842,13 +857,13 @@ function broadleaf(B, rng, S, q, tier, sunL) {
     h: [10, 16],
     r: [0.26, 0.46],
     rx: [3.5, 5.4],
-    nb: [6, 8],
+    nb: [7, 9],
     el: [0.28, 0.85],
     len: [0.85, 1.2],
     droop: 0.42,
-    cardBudget: 250,
-    d2CountMul: 0.6,
-    outerCap: 95,
+    cardBudget: 300,
+    d2CountMul: 0.68,
+    outerCap: 100,
     droopBias: 0.1,
     style: 'broadleaf',
     hue: (r) => lerp(S.leaf.hue[0], S.leaf.hue[1], r()),
@@ -916,15 +931,15 @@ function birch(B, rng, S, q, tier, sunL) {
     computeSiteSunOcc(allSites, sunL, crown.r);
 
     if (level === 0) {
-      const outerSel = takeSubset(rng, outerPool, 80);
+      const outerSel = takeSubset(rng, outerPool, 95);
       const nLeaf = Math.max(1, Math.round(S.leavesPerCluster * k));
       for (const s of outerSel) emitLeafCluster(B, rng, S, crown, tree, s, nLeaf, S.leafFlex, colorFn, 'birch');
-      emitCardsDense(B, rng, crown, allSites, allSites.length * 0.5 * k, B.cardBaseW * 0.85, 3, colorFn, tree, -0.12);
+      emitCardsDense(B, rng, crown, allSites, allSites.length * 0.95 * k, B.cardBaseW * 0.85, 3, colorFn, tree, -0.12);
     } else {
       const size = level === 1 ? B.cardBaseW : B.cardBaseW * 1.25;
       const kind = level === 1 ? 0 : 1;
       const countMul = level === 2 ? 0.7 : 1;
-      emitCardsDense(B, rng, crown, allSites, allSites.length * 0.62 * k * countMul, size, kind, colorFn, tree, -0.12);
+      emitCardsDense(B, rng, crown, allSites, allSites.length * 1.25 * k * countMul, size, kind, colorFn, tree, -0.12);
     }
   }
 }
