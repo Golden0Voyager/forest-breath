@@ -150,6 +150,7 @@ void main() {
 const LEAF_VERT = /* glsl */ `
 ${COMMON}
 ${LEAF_DEFORM_GLSL}
+attribute vec3 aColor;
 ${LEAF_VARYINGS}
 void main() {
   vec3 vn;
@@ -170,6 +171,7 @@ void main() {
 const CLUSTER_VERT = /* glsl */ `
 ${COMMON}
 ${CLUSTER_DEFORM_GLSL}
+attribute vec3 aColor;
 uniform vec4 uUvRect;
 ${LEAF_VARYINGS}
 void main() {
