@@ -17,7 +17,8 @@ const TARGET_BW = {
   bamboo: [0.018, 0.025],
   broadleaf: [0.075, 0.105],
 };
-const LEAF_COUNT_RANGE = { maple: [16, 20], birch: [22, 30], bamboo: [24, 30], pine: [20, 26], broadleaf: [18, 24] };
+const LEAF_COUNT_RANGE = { maple: [22, 28], birch: [30, 42], bamboo: [30, 42], pine: [26, 34], broadleaf: [22, 28] };
+const MIN_BOX_AREA_FILL = { maple: 0.62, birch: 0.42, bamboo: 0.62, pine: 0.36, broadleaf: 0.55 };
 const TARGET_SPAN = { maple: 0.12, birch: 0.042, bamboo: 0.021, broadleaf: 0.085, pine: 0.042 };
 const BASE_W_RANGE = { maple: [0.5, 0.8], birch: [0.33, 0.52], bamboo: [0.27, 0.43], broadleaf: [0.43, 0.68], pine: [0.32, 0.56] };
 
@@ -92,6 +93,14 @@ for (const shape of SHAPES) {
       assert.ok(l.shade >= 0.5 && l.shade <= 1.0);
       assert.ok(l.tiltX >= -0.5 && l.tiltX <= 0.5 && l.tiltY >= -0.5 && l.tiltY <= 0.5);
     }
+
+    // 单卡喷雾盒面积总填充率（物理叶长宽和窗尺寸归一）：保证喷雾内叶片密集重叠而非稀疏散点
+    let areaSum = 0;
+    for (const l of spec.leaves) {
+      // 每片叶物理宽 = span（卡宽单位），物理高 = span*bladeRatio（卡宽单位），窗高 = CARD_ASPECT 卡宽单位
+      areaSum += (l.span * l.span * l.bladeRatio) / CARD_ASPECT[shape];
+    }
+    assert.ok(areaSum >= MIN_BOX_AREA_FILL[shape], `${shape} 单卡布局叶面积填充度 ${areaSum.toFixed(3)} 过低（树冠会显稀）`);
 
     const shades = spec.leaves.map((l) => l.shade);
     assert.ok(Math.max(...shades) - Math.min(...shades) >= 0.15, '簇内明暗 shade 须有层次差异');
