@@ -240,26 +240,9 @@ const hashSeed = (s) => {
   return h >>> 0;
 };
 
-function fitPositions(leaves, aspect) {
-  // 逐片只把超界的叶位置推回安全边界（不改变 span/bladeRatio，也不整体向中心压缩，保持满窗分布）
-  for (const l of leaves) {
-    const c = Math.abs(Math.cos(l.rot));
-    const s = Math.abs(Math.sin(l.rot));
-    const hx = 0.5 * (c * l.span + s * l.span * l.bladeRatio);
-    const hy = (0.5 * (s * l.span + c * l.span * l.bladeRatio)) / aspect;
-    const maxX = Math.max(0, 0.495 - hx);
-    const maxY = Math.max(0, 0.495 - hy);
-    if (l.x > maxX) l.x = maxX;
-    else if (l.x < -maxX) l.x = -maxX;
-    if (l.y > maxY) l.y = maxY;
-    else if (l.y < -maxY) l.y = -maxY;
-  }
-}
-
 function makeLeaf(physicalX, physicalY, rot, span, bladeRatio, rng, depth, aspect) {
   return {
     x: physicalX,
-    // y 存窗高分数（绘制时 py = cy_mid - y*H_win 精确还原物理高度坐标 physicalY）
     y: physicalY / aspect,
     rot,
     span,
@@ -268,6 +251,41 @@ function makeLeaf(physicalX, physicalY, rot, span, bladeRatio, rng, depth, aspec
     tiltY: (rng() - 0.5) * 0.42,
     _depth: depth,
   };
+}
+
+// 统一缩放细枝端点与叶片附着点（同一比例 k 绕原点缩放），精确解线性不等式使所有旋转外接盒与细枝端点都落在窗口内
+function fitSprayToWindow(twigsPhys, leaves, aspect) {
+  let k = 1;
+  for (const l of leaves) {
+    const c = Math.abs(Math.cos(l.rot));
+    const s = Math.abs(Math.sin(l.rot));
+    const hx = 0.5 * (c * l.span + s * l.span * l.bladeRatio);
+    const hy = (0.5 * (s * l.span + c * l.span * l.bladeRatio)) / aspect;
+    const yWin = l.y; // 窗高分数
+    const xWin = l.x;
+    if (Math.abs(xWin) > 1e-6) k = Math.min(k, (0.494 - hx) / Math.abs(xWin));
+    if (Math.abs(yWin) > 1e-6) k = Math.min(k, (0.494 - hy) / Math.abs(yWin));
+  }
+  for (const t of twigsPhys) {
+    // twig 物理坐标转窗宽/窗高分数
+    const ptsX = [t.x0, t.x1];
+    const ptsY = [t.y0 / aspect, t.y1 / aspect];
+    for (const xv of ptsX) if (Math.abs(xv) > 1e-6) k = Math.min(k, 0.494 / Math.abs(xv));
+    for (const yv of ptsY) if (Math.abs(yv) > 1e-6) k = Math.min(k, 0.494 / Math.abs(yv));
+  }
+  if (k > 1) k = 1;
+  const outTwigs = twigsPhys.map((t) => ({
+    x0: t.x0 * k,
+    y0: (t.y0 * k) / aspect,
+    x1: t.x1 * k,
+    y1: (t.y1 * k) / aspect,
+    w: t.w * k,
+  }));
+  for (const l of leaves) {
+    l.x = l.x * k;
+    l.y = l.y * k;
+  }
+  return outTwigs;
 }
 
 function finalizeCluster(shape, twigsPhys, leaves, rng) {
@@ -279,8 +297,8 @@ function finalizeCluster(shape, twigsPhys, leaves, rng) {
     l.shade = 0.54 + (0.44 * i) / Math.max(1, n - 1);
     delete l._depth;
   }
-  const twigs = twigsPhys.map((t) => ({ x0: t.x0, y0: t.y0 / aspect, x1: t.x1, y1: t.y1 / aspect, w: t.w }));
-  fitPositions(leaves, aspect);
+  // twigsPhys 存的是物理坐标（x 为窗宽物理单位、y 为卡宽物理高度单位），在这里统一做一次 aspect 转换
+  const twigs = fitSprayToWindow(twigsPhys, leaves, aspect);
 
   const du = 0.94 / Math.max(1, aspect);
   const dv = du * aspect;
@@ -291,7 +309,6 @@ function finalizeCluster(shape, twigsPhys, leaves, rng) {
   return { twigs, leaves, crop, meanSpan, targetSpan, baseCardW };
 }
 
-// 从多条主/侧枝生成满窗展开的枝叶喷雾辅助：枝叶沿枝全程分布（含内段叶），填充窗面
 function buildSprayGeneric(shape, rng, opts) {
   const aspect = CARD_ASPECT[shape];
   const [s0, s1] = SPAN_RANGE[shape];
@@ -319,7 +336,7 @@ function buildSprayGeneric(shape, rng, opts) {
       pts.push([px, py]);
     }
     for (let k = 0; k < segs; k++) {
-      twigs.push({ x0: pts[k][0], y0: pts[k][1] / aspect, x1: pts[k + 1][0], y1: pts[k + 1][1] / aspect, w: sh.w || 0.006 });
+      twigs.push({ x0: pts[k][0], y0: pts[k][1], x1: pts[k + 1][0], y1: pts[k + 1][1], w: sh.w || 0.006 });
     }
     // 沿主枝布置互生或对生叶（全段 t∈[tStart,0.96] 覆盖内部空隙）
     const pairMode = sh.opposite;
@@ -366,7 +383,7 @@ function buildSprayGeneric(shape, rng, opts) {
       const subLen = sh.subLen * aspect * (0.85 + rng() * 0.3);
       const ex = bx + Math.sin(subAng) * subLen;
       const ey = by + Math.cos(subAng) * subLen;
-      twigs.push({ x0: bx, y0: by / aspect, x1: ex, y1: ey / aspect, w: (sh.w || 0.006) * 0.7 });
+      twigs.push({ x0: bx, y0: by, x1: ex, y1: ey, w: (sh.w || 0.006) * 0.7 });
       const nSub = sh.subLeaves;
       for (let j = 0; j < nSub; j++) {
         const uj = 0.25 + (0.7 * j) / Math.max(1, nSub - 1);
