@@ -113,3 +113,35 @@ test('竹与桦的叶尖方向体现下垂而非随机莲花座', () => {
   const birch = clusterSpec('birch').leaves;
   assert.ok(birch.filter((l) => Math.cos(l.rot) < 0).length / birch.length >= 0.7, '桦叶须 ≥70% 向下垂');
 });
+
+test('细枝 twigs 落在窗口内且与叶片附着位置一致（防 aspect 重复相除与枝叶脱节）', () => {
+  // 点到线段距离（物理卡宽单位坐标系）
+  const distToSeg = (px, py, x0, y0, x1, y1) => {
+    const dx = x1 - x0, dy = y1 - y0;
+    const l2 = dx * dx + dy * dy || 1e-12;
+    const u = Math.max(0, Math.min(1, ((px - x0) * dx + (py - y0) * dy) / l2));
+    return Math.hypot(px - (x0 + u * dx), py - (y0 + u * dy));
+  };
+  for (const shape of SHAPES) {
+    const spec = clusterSpec(shape);
+    const aspect = CARD_ASPECT[shape];
+    for (const tw of spec.twigs) {
+      for (const k of ['x0', 'x1']) assert.ok(tw[k] >= -0.495 && tw[k] <= 0.495, `${shape} twig.${k}=${tw[k]} 越出窗口 [-0.495,0.495]`);
+      for (const k of ['y0', 'y1']) assert.ok(tw[k] >= -0.495 && tw[k] <= 0.495, `${shape} twig.${k}=${tw[k]} 越出窗高分数 [-0.495,0.495]`);
+    }
+    let attached = 0;
+    for (const l of spec.leaves) {
+      const lx = l.x;
+      const lyPhys = l.y * aspect; // l.y 为窗高分数 → 物理卡宽单位高度
+      const maxDist = Math.max(0.07, l.span * l.bladeRatio * 0.62);
+      let near = false;
+      for (const tw of spec.twigs) {
+        const d = distToSeg(lx, lyPhys, tw.x0, tw.y0 * aspect, tw.x1, tw.y1 * aspect);
+        if (d <= maxDist) { near = true; break; }
+      }
+      if (near) attached++;
+    }
+    const frac = attached / spec.leaves.length;
+    assert.ok(frac >= 0.92, `${shape} 仅 ${(frac * 100).toFixed(1)}% 叶片贴近细枝（要求 >=92%，说明枝叶脱节）`);
+  }
+});
