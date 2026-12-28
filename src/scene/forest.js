@@ -161,6 +161,7 @@ class Builder {
     this._clusters = makeLeafStore();
     this._litter = makeLeafStore();
     this.kind = [];
+    this.countScale = 1;
   }
 
   tube(points, r0, r1, tree, seed, flare = 0, radial = 5, culm = 1) {
@@ -489,7 +490,7 @@ function emitCard(B, rng, crown, site, size, kind, colorFn, tree, droopBias = 0.
 function emitCardsDense(B, rng, crown, sites, targetCount, baseSize, kind, colorFn, tree, droopBias = 0.22) {
   const n = sites.length;
   if (!n) return;
-  const count = Math.min(Math.max(1, Math.round(targetCount)), n * 4);
+  const count = Math.min(Math.max(1, Math.round(targetCount * (B.countScale || 1))), n * 12);
   for (let i = 0; i < count; i++) {
     const s = sites[(i * 7) % n];
     const layer = Math.floor(i / n);
@@ -963,6 +964,9 @@ function birch(B, rng, S, q, tier, sunL) {
 
 const BUILDERS = { bamboo, pine, maple, birch, broadleaf };
 
+// 实例数缩放系数（由目标投影叶面积 Σsize²×alphaCov 标定，卡尺寸不变）
+const SPRAY_COUNT_SCALE = { maple: 1.3091, pine: 1.4429, birch: 4.8689, bamboo: 0.9516, broadleaf: 2.1938 };
+
 const LITTER_TREE = { x: 0, y: 0, z: 0, h: 1000 };
 
 /** 生成一片森林。sunDir 可选（默认 [-0.4,0.7,-0.55]），用于冠层自遮蔽与树下落叶遮阴烘焙。 */
@@ -971,6 +975,7 @@ export function buildForest(speciesId, q = 1, water = false, tier = 'high', sunD
   const sunL = parseSunDir(sunDir);
   const rng = mulberry32(hashString(speciesId) + 11);
   const B = new Builder(speciesId);
+  B.countScale = SPRAY_COUNT_SCALE[speciesId] ?? 1;
   BUILDERS[speciesId](B, rng, S, q, tier, sunL);
   litter(B, rng, S, q, water, sunL);
   return B.finish();
