@@ -49,36 +49,54 @@ function polyline(pts, role = 'body', extra = {}) {
 }
 
 function rawMaple() {
-  // 掌状 5 主裂 + 2 基部裂，叶裂深 V 凹、尖端带齿
-  const J = [0, -0.08];
+  // 经典掌状 5 裂枫叶：宽阔三角形裂片（肩部 ±0.38*span 处半径 0.86R）、U 形裂口、裂尖小锯齿
+  const J = [0, -0.05];
   const P = (deg, r) => [J[0] + r * Math.sin(deg * DEG), J[1] + r * Math.cos(deg * DEG)];
-  const lobes = [[-132, 0.34], [-66, 0.6], [-28, 0.76], [0, 0.82], [28, 0.76], [66, 0.6], [132, 0.34]];
-  const valleyR = [0.25, 0.27, 0.28, 0.28, 0.27, 0.25];
-  const out = [];
-  const s0 = P(-162, 0.2);
-  out.push(s0);
-  lobes.forEach(([a, r], i) => {
-    out.push(P(a - 9, r * 0.78));
-    out.push(P(a - 4.5, r * 1.04));
-    out.push(P(a, r));
-    out.push(P(a + 4.5, r * 1.04));
-    out.push(P(a + 9, r * 0.78));
-    const nextA = i === lobes.length - 1 ? 162 : (lobes[i + 1][0] + a) / 2;
-    out.push(P(nextA, valleyR[i] ?? 0.2));
+  const lobes = [
+    { a: -104, r: 0.36, span: 40 },
+    { a: -56, r: 0.64, span: 45 },
+    { a: 0, r: 0.8, span: 50 },
+    { a: 56, r: 0.64, span: 45 },
+    { a: 104, r: 0.36, span: 40 },
+  ];
+  // 裂片间谷深比例：中央深裂但不断裂成细针（谷半径约 0.30–0.34 相对总长 0.8）
+  const valleys = [0.3, 0.32, 0.32, 0.3];
+  const outline = [];
+  // 左外基角起点（左小裂外侧）
+  outline.push(P(lobes[0].a - 0.5 * lobes[0].span, valleys[0] * 0.95));
+  lobes.forEach((L, i) => {
+    const vPrev = i === 0 ? valleys[0] * 0.95 : valleys[i - 1];
+    const vNext = i === lobes.length - 1 ? valleys[valleys.length - 1] * 0.95 : valleys[i];
+    const s = L.span;
+    const r = L.r;
+    // 从谷到肩到齿尖的宽阔裂片轮廓点列
+    outline.push(P(L.a - 0.5 * s, vPrev));
+    outline.push(P(L.a - 0.39 * s, r * 0.72));
+    outline.push(P(L.a - 0.32 * s, r * 0.82));
+    outline.push(P(L.a - 0.27 * s, r * 0.79)); // 小齿凹
+    outline.push(P(L.a - 0.21 * s, r * 0.9)); // 小齿尖
+    outline.push(P(L.a - 0.12 * s, r * 0.93));
+    outline.push(P(L.a, r)); // 主裂尖
+    outline.push(P(L.a + 0.12 * s, r * 0.93));
+    outline.push(P(L.a + 0.21 * s, r * 0.9));
+    outline.push(P(L.a + 0.27 * s, r * 0.79));
+    outline.push(P(L.a + 0.32 * s, r * 0.82));
+    outline.push(P(L.a + 0.39 * s, r * 0.72));
+    outline.push(P(L.a + 0.5 * s, vNext));
   });
-  const prims = [polyline(out, 'body')];
-  for (const [a, r] of lobes) {
-    prims.push(polyline([J, P(a, r * 0.88)], 'vein', { width: 0.012 }));
-    for (const f of [0.45, 0.7]) {
-      const bx = J[0] + (P(a, r)[0] - J[0]) * f;
-      const by = J[1] + (P(a, r)[1] - J[1]) * f;
+  const prims = [polyline(outline, 'body')];
+  for (const L of lobes) {
+    prims.push(polyline([J, P(L.a, L.r * 0.9)], 'vein', { width: 0.012 }));
+    for (const f of [0.42, 0.64]) {
+      const base = P(L.a, L.r * f);
+      const sideLen = L.r * (0.26 - f * 0.1);
       for (const sg of [-1, 1]) {
-        const na = (a + sg * 38) * DEG;
-        prims.push(polyline([[bx, by], [bx + Math.sin(na) * r * 0.18, by + Math.cos(na) * r * 0.18]], 'vein', { width: 0.006 }));
+        const tip = P(L.a + sg * 24, L.r * f + sideLen);
+        prims.push(polyline([base, tip], 'vein', { width: 0.006 }));
       }
     }
   }
-  prims.push(polyline([[J[0], J[1] + 0.02], [0, -0.4]], 'stem', { width: 0.018 }));
+  prims.push(polyline([[J[0], J[1] + 0.02], [0, -0.2]], 'stem', { width: 0.018 }));
   return prims;
 }
 
