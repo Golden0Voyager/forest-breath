@@ -27,9 +27,9 @@ const TARGET_D0_BLADE_W = {
   broadleaf: [0.075, 0.105],
 };
 
-const TARGET_SPAN = { maple: 0.14, birch: 0.042, bamboo: 0.022, broadleaf: 0.095, pine: 0.075 };
-const SPAN_RANGE = { maple: [0.145, 0.175], birch: [0.056, 0.068], bamboo: [0.026, 0.032], broadleaf: [0.08, 0.09], pine: [0.055, 0.065] };
-const SPRAY_BLADE_RATIO = { maple: [0.92, 1.0], birch: [1.45, 1.6], bamboo: [5.9, 6.9], broadleaf: [1.6, 1.8], pine: [1.8, 2.2] };
+const TARGET_SPAN = { maple: 0.14, birch: 0.042, bamboo: 0.022, broadleaf: 0.08, pine: 0.085 };
+const SPAN_RANGE = { maple: [0.145, 0.175], birch: [0.056, 0.068], bamboo: [0.026, 0.032], broadleaf: [0.08, 0.09], pine: [0.088, 0.104] };
+const SPRAY_BLADE_RATIO = { maple: [0.92, 1.0], birch: [1.45, 1.6], bamboo: [5.9, 6.9], broadleaf: [1.6, 1.8], pine: [1.3, 1.5] };
 
 function cubic(p0, p1, p2, p3, n) {
   const out = [];
@@ -358,9 +358,13 @@ function buildSprayGeneric(shape, rng, opts) {
         const side = sh.altMode === 'fan' ? 0 : i % 2 === 0 ? 1 : -1;
         let rot;
         if (sh.altMode === 'fan') {
-          // 竹/松扇形：由 opts.fanCenter 给出中心 rot 与扇宽
+          // 竹扇形：由 sh.fanCenter 给出中心 rot 与扇宽
           const f = (i / Math.max(1, nMain - 1)) - 0.5;
           rot = sh.fanCenter + f * (sh.fanWidth ?? 1.8) + (rng() - 0.5) * 0.24;
+        } else if (sh.altMode === 'pineFan') {
+          // 松针束沿所在枝轴向前两侧扇形着生（叶尖朝外上方，不朝后指向根部）
+          const f = (i / Math.max(1, nMain - 1)) - 0.5;
+          rot = branchAng + f * (sh.fanWidth ?? 2.0) + (rng() - 0.5) * 0.26;
         } else {
           rot = branchAng + side * (0.62 + rng() * 0.42);
           if (sh.downward) rot = Math.PI + side * (0.25 + rng() * 0.45);
@@ -393,7 +397,7 @@ function buildSprayGeneric(shape, rng, opts) {
           for (const sd of [-1, 1]) leaves.push(makeLeaf(lx, ly, subAng + sd * (0.7 + rng() * 0.3), span(), br(), rng, rng(), aspect));
         } else {
           const sd = j % 2 === 0 ? 1 : -1;
-          const rot = sh.downward ? Math.PI + sd * (0.2 + rng() * 0.5) : sh.altMode === 'fan' ? sh.fanCenter + ((j / Math.max(1, nSub - 1)) - 0.5) * (sh.fanWidth ?? 1.8) : subAng + sd * (0.6 + rng() * 0.4);
+          const rot = sh.downward ? Math.PI + sd * (0.2 + rng() * 0.5) : sh.altMode === 'fan' ? sh.fanCenter + ((j / Math.max(1, nSub - 1)) - 0.5) * (sh.fanWidth ?? 1.8) : sh.altMode === 'pineFan' ? subAng + ((j / Math.max(1, nSub - 1)) - 0.5) * (sh.fanWidth ?? 2.0) * 0.85 + (rng() - 0.5) * 0.24 : subAng + sd * (0.6 + rng() * 0.4);
           leaves.push(makeLeaf(lx, ly, rot, span(), br(), rng, rng(), aspect));
         }
       }
@@ -444,11 +448,18 @@ function buildBambooSpray(rng) {
 }
 
 function buildPineSpray(rng) {
+  // 1 中央主梢 + 4 条向外辐射侧梢，针束沿各枝轴向前扇形着生，填满卡面不留大空角
+  const cfg = [
+    [-0.88, 0.76, -0.1, -0.03],
+    [-0.46, 0.88, -0.05, -0.015],
+    [-0.04, 0.94, 0.03, 0],
+    [0.4, 0.88, 0.06, 0.015],
+    [0.84, 0.76, 0.1, 0.03],
+  ];
   return buildSprayGeneric('pine', rng, {
-    shoots: [
-      { angle: -0.18, len: 0.86, curve: -0.06, mainLeaves: 10, subCount: 5, subLeaves: 4, subLen: 0.22, w: 0.008, altMode: 'normal' },
-      { angle: 0.16, len: 0.9, curve: 0.06, dx0: 0.02, mainLeaves: 10, subCount: 5, subLeaves: 4, subLen: 0.22, w: 0.008, altMode: 'normal' },
-    ],
+    shoots: cfg.map(([angle, len, curve, dx0]) => ({
+      angle, len, curve, dx0, mainLeaves: 10, subCount: 3, subLeaves: 3, subLen: 0.2, w: 0.007, altMode: 'pineFan', fanWidth: 2.0, tStart: 0.12,
+    })),
   });
 }
 
