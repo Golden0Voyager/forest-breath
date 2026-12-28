@@ -1,10 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildForest, SPECIES, crownAO, lodTier } from '../src/scene/forest.js';
+import { buildForest, SPECIES, crownAO, lodTier, pointAtArcLength, bambooBranchBases } from '../src/scene/forest.js';
 import { creekX } from '../src/scene/terrain.js';
+import { CARD_ASPECT, clusterSpec } from '../src/scene/leafspec.js';
 
 const ALL = Object.keys(SPECIES);
-const finite = (arr) => { for (const v of arr) assert.ok(Number.isFinite(v)); };
+const finite = (arr) => { for (const v of arr) assert.ok(Number.isFinite(v), `存在非有限数值 ${v}`); };
+
+const TRUNK_BUDGET = { pine: 95000, bamboo: 62000, maple: 34000, birch: 36000, broadleaf: 38000 };
+const CLUSTER_BUDGET = { maple: 12000, pine: 14000, bamboo: 24000, birch: 9000, broadleaf: 11000 };
+const LEAF_BUDGET = { maple: 8000, pine: 0, bamboo: 15000, birch: 12000, broadleaf: 8000 };
 
 test('lodTier 按距离分三档', () => {
   assert.equal(lodTier(5), 0);
@@ -22,67 +27,163 @@ test('crownAO 范围正确且外层顶部比中心亮', () => {
 });
 
 for (const id of ALL) {
-  test(`${id}: high 档近景有 D0/松针交叉卡，中远景有叶簇卡片`, () => {
-    const d = buildForest(id, 1, false, 'high');
+  test(`${id}: high 档结构、管体与实例硬预算、自遮蔽 ao 层次`, () => {
+    const d = buildForest(id, 1, false, 'high', [0.3, 0.8, -0.5]);
     assert.ok(d.trees.length > 0);
     assert.ok(d.trunks.count > 0 && d.trunks.index.length > 0);
     assert.equal(d.trunks.position.length, d.trunks.count * 3);
-    finite(d.trunks.position); finite(d.trunks.normal);
+    assert.equal(d.trunks.bark.length, d.trunks.count * 4);
+    finite(d.trunks.position);
+    finite(d.trunks.normal);
+    finite(d.trunks.bark);
     let maxI = 0;
     for (const i of d.trunks.index) maxI = Math.max(maxI, i);
     assert.ok(maxI < d.trunks.count);
     assert.ok(d.clusters.count > 0);
+
+    assert.ok(d.trunks.count <= TRUNK_BUDGET[id], `${id} 管体顶点 ${d.trunks.count} 超预算 ${TRUNK_BUDGET[id]}`);
+    assert.ok(d.clusters.count <= CLUSTER_BUDGET[id], `${id} 卡片 ${d.clusters.count} 超预算 ${CLUSTER_BUDGET[id]}`);
+    assert.ok(d.leaves.count <= LEAF_BUDGET[id], `${id} D0 叶片 ${d.leaves.count} 超预算 ${LEAF_BUDGET[id]}`);
+
     if (id === 'pine') {
       assert.equal(d.leaves.count, 0);
-      let crossed = 0;
-      for (const k of d.clusters.kind) if (k === 2) crossed++;
-      assert.ok(crossed > 0);
+      assert.ok(d.clusters.kind.some((k) => k === 2), '松近景应有 kind=2 针束交叉卡');
     } else {
       assert.ok(d.leaves.count > 0);
+      assert.ok(![...d.clusters.kind].includes(2), '非松树种不应有 kind=2');
     }
+
+    // ao 范围与冠层明暗层次（自遮蔽拉开内外膛差异）
+    const allAO = [];
     for (let i = 0; i < d.leaves.count; i++) {
       const ao = d.leaves.params[i * 4 + 2];
-      assert.ok(ao >= 0.3 && ao <= 1);
+      assert.ok(ao >= 0.15 - 1e-6 && ao <= 1, `叶片 ao 越界 ${ao}`);
+      allAO.push(ao);
     }
     for (let i = 0; i < d.clusters.count; i++) {
       const ao = d.clusters.params[i * 4 + 3];
-      assert.ok(ao >= 0.3 && ao <= 1);
+      assert.ok(ao >= 0.15 - 1e-6 && ao <= 1, `卡片 ao 越界 ${ao}`);
+      allAO.push(ao);
     }
-    assert.ok(d.stats.tubeVerts === d.trunks.count);
+    assert.ok(Math.max(...allAO) > 0.85, `${id} 缺少明亮向阳外冠 ao=${Math.max(...allAO)}`);
+    assert.ok(Math.min(...allAO) < 0.6, `${id} 缺少背阴内膛 ao=${Math.min(...allAO)}`);
+
+    assert.equal(d.stats.tubeVerts, d.trunks.count);
   });
 
-  test(`${id}: medium/low 档无 D0 叶片与实时交叉卡，仍有叶簇卡片`, () => {
+  test(`${id}: medium/low 档无 D0 叶片与实时交叉卡，kind 仅 0/1`, () => {
     for (const tier of ['medium', 'low']) {
       const d = buildForest(id, tier === 'low' ? 0.45 : 0.75, false, tier);
       assert.equal(d.leaves.count, 0);
       assert.ok(d.clusters.count > 0);
-      for (const k of d.clusters.kind) assert.ok(k === 0 || k === 1);
+      for (const k of d.clusters.kind) assert.ok(k === 0 || k === 1, `${id} ${tier} 不应出现 kind=${k}`);
     }
   });
 
-  test(`${id}: 确定性生成且落叶非空`, () => {
+  test(`${id}: 确定性、参数有限、crown 契约、溪沟排除与 q=0 保底`, () => {
     const a = buildForest(id, 1, false, 'high');
     const b = buildForest(id, 1, false, 'high');
     assert.deepEqual(a.leaves.center, b.leaves.center);
     assert.deepEqual(a.clusters.center, b.clusters.center);
     assert.ok(a.litter.count > 0);
     finite(a.litter.center);
-  });
-
-  test(`${id}: tree.crown 契约、参数有限性与 q=0 保底`, () => {
-    const d = buildForest(id, 1, true, 'high');
-    finite(d.leaves.params);
-    finite(d.clusters.params);
-    for (const t of d.trees) {
+    finite(a.leaves.params);
+    finite(a.clusters.params);
+    for (const t of a.trees) {
       assert.ok(t.crown && t.crown.r > 0);
       for (const k of ['x', 'y', 'z', 'r']) assert.ok(Number.isFinite(t.crown[k]));
     }
-    for (let i = 0; i < d.litter.count; i++) {
-      const x = d.litter.center[i * 3];
-      const z = d.litter.center[i * 3 + 2];
-      assert.ok(Math.abs(x - creekX(z)) >= 2.4, '溪沟内不应摆落叶');
+    for (let i = 0; i < a.litter.count; i++) {
+      assert.equal(a.litter.params[i * 4 + 3], 0, '地面落叶 flex 必须为 0');
+    }
+    // 溪沟落叶排除在有溪水的 water=true 场景生效
+    const w = buildForest(id, 1, true, 'high');
+    for (let i = 0; i < w.litter.count; i++) {
+      const x = w.litter.center[i * 3];
+      const z = w.litter.center[i * 3 + 2];
+      assert.ok(Math.abs(x - creekX(z)) >= 2.4, 'water=true 时溪沟内不应摆落叶');
     }
     const z = buildForest(id, 0, true, 'low');
     assert.ok(z.clusters.count > 0, 'q=0 时树冠也不能完全光秃');
   });
+
+  test(`${id}: 卡片 aspect 统一 CARD_ASPECT、朝向正交不退化、kind 物理画叶宽比达标`, () => {
+    const d = buildForest(id, 1, false, 'high', [0.3, 0.8, -0.5]);
+    const aspectWant = CARD_ASPECT[id];
+    const spec = clusterSpec(id);
+
+    const byKind = new Map();
+    for (let i = 0; i < d.clusters.count; i++) {
+      const k = d.clusters.kind[i];
+      assert.ok(k === 0 || k === 1 || k === 2 || k === 3, `非法 kind ${k}`);
+      assert.ok(Math.abs(d.clusters.params[i * 4 + 1] - aspectWant) < 1e-6, '卡 aspect 必须等于 CARD_ASPECT');
+
+      const ax = d.clusters.axis[i * 3];
+      const ay = d.clusters.axis[i * 3 + 1];
+      const az = d.clusters.axis[i * 3 + 2];
+      const nx = d.clusters.normal[i * 3];
+      const ny = d.clusters.normal[i * 3 + 1];
+      const nz = d.clusters.normal[i * 3 + 2];
+      const la = Math.hypot(ax, ay, az) || 1;
+      const ln = Math.hypot(nx, ny, nz) || 1;
+      const dot = Math.abs((ax * nx + ay * ny + az * nz) / (la * ln));
+      assert.ok(dot < 0.92, `卡片长轴与法线过于平行 dot=${dot}`);
+
+      if (!byKind.has(k)) byKind.set(k, []);
+      byKind.get(k).push(d.clusters.params[i * 4]);
+    }
+
+    const ratioRange = { 0: [0.9, 1.12], 1: [1.1, 1.4], 3: [0.78, 1.0] };
+    for (const k of [0, 1, 3]) {
+      const arr = byKind.get(k) || [];
+      if (!arr.length) continue;
+      const avgDrawnW = (arr.reduce((s, v) => s + v, 0) / arr.length) * spec.meanSpan;
+      const ratio = avgDrawnW / spec.targetSpan;
+      assert.ok(ratio >= ratioRange[k][0] && ratio <= ratioRange[k][1], `${id} kind=${k} 画叶宽比 ${ratio} 不在 ${ratioRange[k]}`);
+    }
+  });
 }
+
+test('SPECIES 已移除 clusterAspect 且 D0 叶宽用新真实尺寸', () => {
+  for (const id of ALL) assert.ok(!('clusterAspect' in SPECIES[id]), `${id} 不应再保留 clusterAspect`);
+  assert.ok(SPECIES.maple.leaf.w[1] < 0.2, '枫叶 D0 网格宽应缩小');
+  assert.ok(SPECIES.birch.leaf.w[1] < 0.1, '桦叶 D0 网格宽应明显缩小');
+});
+
+test('pointAtArcLength 精确线性插值与 bambooBranchBases 落在 0.55m 整数倍节位', () => {
+  const pts = [];
+  const arcS = [];
+  for (let i = 0; i <= 10; i++) {
+    pts.push([0, -0.5 + i, 0]);
+    arcS.push(i);
+  }
+  const mid = pointAtArcLength(pts, arcS, 3.25);
+  assert.ok(Math.abs(mid[1] - (-0.5 + 3.25)) < 1e-12);
+  assert.deepEqual(pointAtArcLength(pts, arcS, -5), pts[0]);
+  assert.deepEqual(pointAtArcLength(pts, arcS, 999), pts[pts.length - 1]);
+
+  const bases = bambooBranchBases(pts, arcS, 0, 11);
+  assert.ok(bases.length >= 5);
+  for (let i = 0; i < bases.length; i++) {
+    const b = bases[i];
+    assert.ok(Math.abs(b.s / 0.55 - Math.round(b.s / 0.55)) < 1e-9);
+    assert.ok(Math.abs(b.y - (b.s - 0.5)) < 1e-9);
+    assert.ok((b.y - 0) / 11 >= 0.4 - 1e-9 && (b.y - 0) / 11 <= 0.97 + 1e-9);
+    if (i > 0) assert.ok(b.s > bases[i - 1].s, '基点按 s 升序');
+  }
+});
+
+test('竹侧枝 culmFlag=0 而竹秆为 1；非竹树种全为 1', () => {
+  const b = buildForest('bamboo', 1, false, 'high').trunks.bark;
+  let hasZero = false;
+  let hasOne = false;
+  for (let i = 3; i < b.length; i += 4) {
+    if (b[i] === 0) hasZero = true;
+    if (b[i] === 1) hasOne = true;
+  }
+  assert.ok(hasZero && hasOne, '竹应同时包含竹秆(culm=1)与侧枝(culm=0)');
+  for (const id of ['pine', 'maple', 'birch', 'broadleaf']) {
+    const bark = buildForest(id, 1, false, 'high').trunks.bark;
+    for (let i = 3; i < bark.length; i += 4) assert.equal(bark[i], 1, `${id} culmFlag 应全为 1`);
+  }
+});
