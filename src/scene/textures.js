@@ -90,76 +90,19 @@ export function leafTexture(shape, size = 512) {
   const boxH = bb.h * size;
   const scaleAvg = (boxW / bb.w + boxH / bb.h) * 0.5;
 
-  // 把叶形外接盒映射到画布对应外接盒像素（boxW = bb.w*size、boxH = bb.h*size，位置精确）
-  cn.save();
-  cn.translate(size * 0.5, size * 0.5);
-  cn.scale(boxW / bb.w, boxH / bb.h);
-  cn.translate(-bb.cx, -bb.cy);
-  ca.save();
-  ca.translate(size * 0.5, size * 0.5);
-  ca.scale(boxW / bb.w, boxH / bb.h);
-  ca.translate(-bb.cx, -bb.cy);
-  paintLeafInContexts(cn, ca, shape, { tiltX: 0, tiltY: 0.06, shadeB: 236, scaleAvg, size });
-  cn.restore();
-  ca.restore();
+  // leafspec 坐标 y 增大代表叶尖；用 scale(scaleX, -scaleY) 使叶尖映射到纹理 v=1（卡/叶 +y 方向）
+  for (const ctx of [cn, ca]) {
+    ctx.save();
+    ctx.translate(size * 0.5, size * 0.5);
+    ctx.scale(boxW / bb.w, -boxH / bb.h);
+    ctx.translate(-bb.cx, -bb.cy);
+    paintSingleContextLeaf(ctx, shape, { tiltX: 0, tiltY: 0.06, shadeB: 236, scaleAvg, size, isCn: ctx === cn });
+    ctx.restore();
+  }
 
   const tex = packNormalShadeTexture(nCanvas, aCanvas, size);
   cache.set(key, tex);
   return tex;
-}
-
-function paintLeafInContexts(cn, ca, shape, { tiltX, tiltY, shadeB, scaleAvg, size }) {
-  const prims = LEAF_PRIMITIVES(shape);
-  const bb = LEAF_BBOX[shape];
-  cn.lineCap = 'round';
-  cn.lineJoin = 'round';
-  ca.lineCap = 'round';
-  ca.lineJoin = 'round';
-  const veinPx = Math.max(1.3, size * 0.0018);
-  const stemPx = Math.max(2.0, size * 0.0028);
-
-  for (const prim of prims) {
-    if (prim.role !== 'body') continue;
-    let sumX = 0;
-    for (const p of prim.pts) sumX += p[0];
-    const biasX = shape === 'pine' ? ((sumX / prim.pts.length - bb.cx) / bb.w) * 0.7 : 0;
-
-    tracePoly(ca, prim.pts, true);
-    ca.globalAlpha = 1;
-    ca.fillStyle = '#fff';
-    ca.fill();
-
-    const nL = normByte(tiltX - 0.32 + biasX);
-    const nM = normByte(tiltX + biasX);
-    const nR = normByte(tiltX + 0.32 + biasX);
-    const ny = normByte(tiltY);
-    const bHi = Math.min(255, Math.round(shadeB * 1.03));
-    const g = cn.createLinearGradient(bb.cx - bb.w * 0.5, 0, bb.cx + bb.w * 0.5, 0);
-    g.addColorStop(0, `rgb(${nL},${ny},${shadeB})`);
-    g.addColorStop(0.5, `rgb(${nM},${ny},${bHi})`);
-    g.addColorStop(1, `rgb(${nR},${ny},${shadeB})`);
-    tracePoly(cn, prim.pts, true);
-    cn.globalAlpha = 1;
-    cn.fillStyle = g;
-    cn.fill();
-  }
-
-  for (const prim of prims) {
-    if (prim.role === 'body') continue;
-    if (prim.role === 'stem') {
-      tracePoly(ca, prim.pts, false);
-      ca.globalAlpha = 1;
-      ca.strokeStyle = '#fff';
-      ca.lineWidth = stemPx / scaleAvg;
-      ca.stroke();
-    }
-    tracePoly(cn, prim.pts, false);
-    cn.globalAlpha = 0.24;
-    cn.strokeStyle = `rgb(128,128,${Math.min(255, Math.round(shadeB * 0.88))})`;
-    cn.lineWidth = (prim.role === 'vein' ? veinPx : stemPx * 0.8) / scaleAvg;
-    cn.stroke();
-    cn.globalAlpha = 1;
-  }
 }
 
 export function clusterTexture(shape, size = 512) {
@@ -216,7 +159,8 @@ export function clusterTexture(shape, size = 512) {
       ctx.save();
       ctx.translate(px, py);
       ctx.rotate(l.rot);
-      ctx.scale(boxW / bb.w, boxH / bb.h);
+      // 负 Y 缩放把 leafspec 的叶尖 (+y) 转到画布上方，行翻转后对应卡面 +y；rot 满足方向 (sin(rot), cos(rot))
+      ctx.scale(boxW / bb.w, -boxH / bb.h);
       ctx.translate(-bb.cx, -bb.cy);
       if (isCn) paintSingleContextLeaf(ctx, shape, { tiltX: l.tiltX, tiltY: l.tiltY, shadeB, scaleAvg, size, isCn: true });
       else paintSingleContextLeaf(ctx, shape, { isCn: false });
