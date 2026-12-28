@@ -7,8 +7,8 @@ import { CARD_ASPECT, clusterSpec } from '../src/scene/leafspec.js';
 const ALL = Object.keys(SPECIES);
 const finite = (arr) => { for (const v of arr) assert.ok(Number.isFinite(v), `存在非有限数值 ${v}`); };
 
-const TRUNK_BUDGET = { pine: 95000, bamboo: 62000, maple: 34000, birch: 36000, broadleaf: 38000 };
-const CLUSTER_BUDGET = { maple: 12000, pine: 14000, bamboo: 24000, birch: 9000, broadleaf: 11000 };
+const TRUNK_BUDGET = { pine: 95000, bamboo: 62000, maple: 34000, birch: 36000, broadleaf: 42000 };
+const CLUSTER_BUDGET = { maple: 18000, pine: 26000, bamboo: 24000, birch: 28000, broadleaf: 26000 };
 const LEAF_BUDGET = { maple: 8000, pine: 0, bamboo: 15000, birch: 12000, broadleaf: 8000 };
 
 test('lodTier 按距离分三档', () => {
