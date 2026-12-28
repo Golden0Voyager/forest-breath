@@ -11,7 +11,7 @@ for (const shape of SHAPES) {
     const a = clusterLayout(shape);
     assert.deepEqual(a, spec.leaves);
     assert.equal(a.length, spec.leaves.length);
-    assert.ok(a.length >= 16 && a.length <= 30);
+    assert.ok(a.length >= 20, '喷雾叶/针束数应足够饱满');
   });
 }
 
