@@ -1,9 +1,9 @@
 // 所有材质共用的 GLSL 片段与 uniform。
-// 关键是：风与雾都由同一组 uniform 驱动，声音引擎给出的阵风值直接写进这里，
-// 所以"听到一阵风"和"看到树冠起伏"是同一个量。
+// 风与雾由同一组 uniform 驱动，声音引擎给出的阵风值直接写进这里，"听到一阵风"和"看到树冠起伏"是同一个量。
+// WIND_GLSL 独立导出供静态阴影投射材质与主材质同源使用（swayOffset 峰值乘 0.55 保持静态阴影附着）。
 
 import * as THREE from 'three';
-import { WHITE_SHADOW, WHITE_RGBA, GROUND_SHADOW_RADIUS, SHADOW_MAP_SIZE, UNPACK_DEPTH_GLSL } from './shadows.js';
+import { WHITE_SHADOW, GROUND_SHADOW_RADIUS, SHADOW_MAP_SIZE } from './shadows.js';
 
 export function makeShared() {
   return {
@@ -31,21 +31,49 @@ export function makeShared() {
     uGroundShadowAmt: { value: 1 },
     uGroundShadowSize: { value: 2 * GROUND_SHADOW_RADIUS },
     uDappleAmt: { value: 1 },
-    uShadowMap: { value: WHITE_RGBA },
+    uShadowMap: { value: null },
     uShadowMatrix: { value: new THREE.Matrix4() },
     uShadowTexel: { value: 1 / SHADOW_MAP_SIZE },
     uShadowOn: { value: 0 },
     uShadowAmount: { value: 0.72 },
     uShadowBias: { value: 0.0015 },
+    uNoiseTex: { value: null },
   };
 }
 
-export const COMMON = /* glsl */ `
+// 风摆与风强度共享片段：只用风相关 uniform，可单独拼进阴影投射顶点着色器
+export const WIND_GLSL = /* glsl */ `
 uniform float uTime;
 uniform float uWind;
 uniform float uGust;
-uniform vec2 uWindDir;
 uniform float uFlex;
+uniform vec2 uWindDir;
+
+float hash12(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+
+float windStrength() {
+  return (0.3 + 0.7 * uWind) * (0.22 + 0.9 * uGust);
+}
+
+// 树干与枝叶共用的悬臂弯曲位移（高度平方剖面）；峰值系数 0.55 使静态烘焙树影在风摆下不脱节
+vec3 swayOffset(vec3 base, float y, float treeH) {
+  float h = clamp((y - base.y) / max(treeH, 0.1), 0.0, 1.3);
+  float amp = h * h;
+  float phase = hash12(base.xz * 0.61 + 1.7) * 6.2832;
+  float osc = 0.65 + 0.35 * sin(uTime * 0.9 + phase + y * 0.1) + 0.18 * sin(uTime * 2.3 + phase * 1.7);
+  float treeFlex = 0.55 + 0.45 * hash12(base.xz * 0.37 + 3.1);
+  vec2 dir = uWindDir + 0.3 * vec2(sin(uTime * 0.37 + phase), cos(uTime * 0.29 + phase));
+  float k = amp * osc * windStrength() * treeFlex * uFlex * 0.55;
+  return vec3(dir.x * k, -0.06 * k, dir.y * k);
+}
+`;
+
+export const COMMON = /* glsl */ `
+${WIND_GLSL}
 uniform vec3 uSunDir;
 uniform vec3 uSunColor;
 uniform vec3 uSkyColor;
@@ -65,23 +93,20 @@ uniform sampler2D uGroundShadow;
 uniform float uGroundShadowAmt;
 uniform float uGroundShadowSize;
 uniform float uDappleAmt;
-uniform sampler2D uShadowMap;
+uniform sampler2DShadow uShadowMap;
 uniform mat4 uShadowMatrix;
 uniform float uShadowTexel;
 uniform float uShadowOn;
 uniform float uShadowAmount;
 uniform float uShadowBias;
+uniform sampler2D uNoiseTex;
 
-float hash12(vec2 p) {
-  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-  p3 += dot(p3, p3.yzx + 33.33);
-  return fract((p3.x + p3.y) * p3.z);
-}
 vec2 hash22(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
   p3 += dot(p3, p3.yzx + 33.33);
   return fract((p3.xx + p3.yz) * p3.zy);
 }
+
 float vnoise(vec2 p) {
   vec2 i = floor(p);
   vec2 f = fract(p);
@@ -100,25 +125,10 @@ float fbm(vec2 p) {
   return s;
 }
 
-// 当前风力：用户设定的"风力"× 实时阵风
-float windStrength() {
-  return (0.3 + 0.7 * uWind) * (0.22 + 0.9 * uGust);
-}
-
-// 树干与枝叶共用的摇摆位移：只依赖树根位置与高度，所以枝叶始终连在枝上
-vec3 swayOffset(vec3 base, float y, float treeH) {
-  float h = clamp((y - base.y) / max(treeH, 0.1), 0.0, 1.3);
-  float amp = h * h;
-  float phase = hash12(base.xz * 0.61 + 1.7) * 6.2832;
-  float osc = 0.65 + 0.35 * sin(uTime * 0.9 + phase + y * 0.1) + 0.18 * sin(uTime * 2.3 + phase * 1.7);
-  float treeFlex = 0.55 + 0.45 * hash12(base.xz * 0.37 + 3.1);
-  vec2 dir = uWindDir + 0.3 * vec2(sin(uTime * 0.37 + phase), cos(uTime * 0.29 + phase));
-  float k = amp * osc * windStrength() * treeFlex * uFlex;
-  return vec3(dir.x * k, -0.06 * k, dir.y * k);
-}
-
 vec3 fogTint(vec3 dir) {
-  float sunAmt = pow(max(dot(dir, uSunDir), 0.0), 5.0);
+  float s = max(dot(dir, uSunDir), 0.0);
+  float s2 = s * s;
+  float sunAmt = s2 * s2 * s;
   return mix(uFogColor, uFogSun, sunAmt) + vec3(0.55, 0.6, 0.7) * uFlash;
 }
 
@@ -139,12 +149,12 @@ vec3 hemi(vec3 n) {
   return mix(uGroundColor, uSkyColor, n.y * 0.5 + 0.5) * uAmbient;
 }
 
-// 林下斑驳的光斑：随风缓慢游移，阵风大时晃动更明显
+// 林下斑驳的光斑：两次缓存噪声纹理读取替代逐像素 fbm 循环，随风缓慢游移
 float dapple(vec2 p) {
-  vec2 dp = p * 0.16 + uWindDir * (uTime * 0.012 + uGust * 0.04);
-  float spots = fbm(dp * 2.1 + 5.0);
-  float fine = fbm(dp * 6.5 + vec2(uTime * 0.03, 0.0));
-  float light = smoothstep(0.47, 0.62, spots * 0.72 + fine * 0.28);
+  vec2 dp = p * 0.035 + uWindDir * (uTime * 0.0025 + uGust * 0.008);
+  float spots = texture2D(uNoiseTex, dp).r;
+  float fine = texture2D(uNoiseTex, p * 0.11 + uWindDir * (uTime * 0.006) + vec2(0.37, 0.71)).g;
+  float light = smoothstep(0.46, 0.64, spots * 0.7 + fine * 0.3);
   return mix(1.0, 0.3 + 1.15 * light, uCanopy);
 }
 
@@ -159,7 +169,7 @@ float sunVis(vec2 p) {
   return mix(1.0, groundShadowAt(p), uGroundShadowAmt) * mix(1.0, dapple(p), uDappleAmt);
 }
 
-// 雨点涟漪：每个格子里一圈圈扩散的环
+// 雨点涟漪：仅在雨天材质通过 uRain > 0.01 分支调用
 float ripple(vec2 p, float t) {
   vec2 cell = floor(p);
   vec2 f = fract(p);
@@ -179,22 +189,20 @@ float ripple(vec2 p, float t) {
   return acc;
 }
 
-${UNPACK_DEPTH_GLSL}
-// 静态太阳阴影（每场景只渲染一次）：uShadowOn=0 时不采样，3x3 PCF 柔化边缘
+// 静态太阳阴影：硬件 PCF（sampler2DShadow + LinearFilter），4 个固定偏移点 = 16 个硬件过滤比较样本。
+// uShadowMap 在任何时刻绑定都是带 LessEqualCompare 的深度纹理（非激活时为常驻预清深度 1.0 的回退深度图）。
 float sunShadow(vec3 worldPos) {
   if (uShadowOn < 0.5) return 1.0;
   vec4 sc4 = uShadowMatrix * vec4(worldPos, 1.0);
   vec3 sc = sc4.xyz / sc4.w;
-  if (sc.x < 0.0 || sc.x > 1.0 || sc.y < 0.0 || sc.y > 1.0 || sc.z > 1.0) return 1.0;
-  float lit = 0.0;
-  for (int j = -1; j <= 1; j++) {
-    for (int i = -1; i <= 1; i++) {
-      vec2 uv = sc.xy + vec2(float(i), float(j)) * uShadowTexel * 3.5;
-      float d = unpackDepth(texture2D(uShadowMap, uv));
-      lit += step(sc.z - uShadowBias, d);
-    }
-  }
-  return mix(1.0 - uShadowAmount, 1.0, lit / 9.0);
+  if (sc.x < 0.002 || sc.x > 0.998 || sc.y < 0.002 || sc.y > 0.998 || sc.z > 1.0) return 1.0;
+  float refZ = sc.z - uShadowBias;
+  float r = uShadowTexel * 2.2;
+  float lit = texture(uShadowMap, vec3(sc.xy + vec2(-0.65, -0.55) * r, refZ)) +
+              texture(uShadowMap, vec3(sc.xy + vec2( 0.68, -0.45) * r, refZ)) +
+              texture(uShadowMap, vec3(sc.xy + vec2(-0.45,  0.68) * r, refZ)) +
+              texture(uShadowMap, vec3(sc.xy + vec2( 0.55,  0.65) * r, refZ));
+  return mix(1.0 - uShadowAmount, 1.0, lit * 0.25);
 }
 
 float creekX(float z) {
