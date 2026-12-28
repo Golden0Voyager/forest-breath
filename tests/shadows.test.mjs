@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { groundShadowData, GROUND_SHADOW_RADIUS, makeShadowMatrix } from '../src/scene/shadows.js';
+import { groundShadowData, GROUND_SHADOW_RADIUS, makeShadowMatrix, SHADOW_RADIUS, SHADOW_CENTER, createShadowTarget, disposeShadowTarget } from '../src/scene/shadows.js';
 
 test('groundShadowData：太阳过低或零向量时安全返回全亮', () => {
   for (const sun of [[1, 0.02, 0], [0, 0, 0], [0.5, -1, 0.2]]) {
@@ -56,4 +56,41 @@ test('groundShadowData：斜射太阳把树影推离树根', () => {
   };
   assert.ok(at(-8, 0) < 200);
   assert.ok(at(-8, 0) < at(8, 0));
+});
+
+test('静态实时阴影范围收紧到 34m 以提升叶隙影纹素精度', () => {
+  assert.equal(SHADOW_RADIUS, 34);
+  assert.deepEqual(Array.from(SHADOW_CENTER), [0, 4, 0]);
+});
+
+test('createShadowTarget 配置硬件 PCF 深度纹理（LessEqualCompare + LinearFilter、非 MSAA）', () => {
+  const rt = createShadowTarget(64);
+  assert.equal(rt.width, 64);
+  assert.equal(rt.height, 64);
+  assert.ok(rt.depthTexture && rt.depthTexture.isDepthTexture === true, '必须挂 depthTexture');
+  assert.equal(rt.depthTexture.compareFunction, THREE.LessEqualCompare);
+  assert.equal(rt.depthTexture.minFilter, THREE.LinearFilter);
+  assert.equal(rt.depthTexture.magFilter, THREE.LinearFilter);
+  assert.equal(rt.depthTexture.generateMipmaps, false);
+  assert.ok(!rt.samples, '不应开启 MSAA');
+  disposeShadowTarget(rt);
+});
+
+test('disposeShadowTarget：null 安全、先释放 depthTexture 再释放 rt、单步异常不阻断后续清理', () => {
+  assert.doesNotThrow(() => disposeShadowTarget(null));
+  assert.doesNotThrow(() => disposeShadowTarget(undefined));
+
+  const calls = [];
+  disposeShadowTarget({
+    depthTexture: { dispose: () => calls.push('dt') },
+    dispose: () => calls.push('rt'),
+  });
+  assert.deepEqual(calls, ['dt', 'rt']);
+
+  const calls2 = [];
+  assert.doesNotThrow(() => disposeShadowTarget({
+    depthTexture: { dispose: () => { throw new Error('simulated dt dispose failure'); } },
+    dispose: () => calls2.push('rt'),
+  }));
+  assert.deepEqual(calls2, ['rt']);
 });
