@@ -7,8 +7,8 @@ export const GROUND_SHADOW_SIZE = 256;
 export const GROUND_SHADOW_RADIUS = 40;
 
 export const SHADOW_MAP_SIZE = 2048;
-export const SHADOW_RADIUS = 46;
-export const SHADOW_CENTER = [0, 6, 0];
+export const SHADOW_RADIUS = 34;
+export const SHADOW_CENTER = [0, 4, 0];
 
 export const WHITE_RGBA = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, THREE.RGBAFormat);
 WHITE_RGBA.needsUpdate = true;
@@ -58,6 +58,16 @@ export function makeShadowMatrix(sunDir, center = SHADOW_CENTER, radius = SHADOW
   return new THREE.Matrix4().multiply(bias).multiply(cam.projectionMatrix).multiply(cam.matrixWorldInverse);
 }
 
+function makeShadowDepthTexture(size) {
+  const dt = new THREE.DepthTexture(size, size, THREE.UnsignedIntType);
+  dt.format = THREE.DepthFormat;
+  dt.compareFunction = THREE.LessEqualCompare;
+  dt.minFilter = THREE.LinearFilter;
+  dt.magFilter = THREE.LinearFilter;
+  dt.generateMipmaps = false;
+  return dt;
+}
+
 export function createShadowTarget(size = SHADOW_MAP_SIZE) {
   const rt = new THREE.WebGLRenderTarget(size, size, {
     type: THREE.UnsignedByteType,
@@ -67,9 +77,43 @@ export function createShadowTarget(size = SHADOW_MAP_SIZE) {
     generateMipmaps: false,
     depthBuffer: true,
     stencilBuffer: false,
+    samples: 0,
   });
   rt.texture.colorSpace = THREE.NoColorSpace;
+  rt.depthTexture = makeShadowDepthTexture(size);
   return rt;
+}
+
+/** 常驻全亮深度回退图：4×4 深度清为 1.0，compareFunction=LessEqualCompare 保证 sampler2DShadow 校验始终合法。 */
+export function createShadowFallbackTarget(renderer) {
+  const rt = createShadowTarget(4);
+  const prevTarget = renderer.getRenderTarget();
+  const prevClear = renderer.getClearColor(new THREE.Color()).clone();
+  const prevAlpha = renderer.getClearAlpha();
+  try {
+    renderer.setRenderTarget(rt);
+    renderer.setClearColor(0xffffff, 1);
+    renderer.clear(true, true, false);
+  } finally {
+    renderer.setRenderTarget(prevTarget);
+    renderer.setClearColor(prevClear, prevAlpha);
+  }
+  return rt;
+}
+
+/** 释放阴影渲染目标及其 depthTexture；单步异常不阻断后续释放。 */
+export function disposeShadowTarget(rt) {
+  if (!rt) return;
+  try {
+    rt.depthTexture?.dispose();
+  } catch {
+    /* 继续释放主 render target */
+  }
+  try {
+    rt.dispose();
+  } catch {
+    /* 清理边界忽略重复释放异常 */
+  }
 }
 
 const smoothstep = (a, b, x) => {
