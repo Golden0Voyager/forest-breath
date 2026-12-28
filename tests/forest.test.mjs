@@ -7,8 +7,12 @@ import { CARD_ASPECT, clusterSpec } from '../src/scene/leafspec.js';
 const ALL = Object.keys(SPECIES);
 const finite = (arr) => { for (const v of arr) assert.ok(Number.isFinite(v), `存在非有限数值 ${v}`); };
 
-const TRUNK_BUDGET = { pine: 95000, bamboo: 62000, maple: 34000, birch: 36000, broadleaf: 42000 };
-const CLUSTER_BUDGET = { maple: 18000, pine: 26000, bamboo: 24000, birch: 28000, broadleaf: 26000 };
+const TRUNK_BUDGET = { pine: 95000, bamboo: 62000, maple: 34000, birch: 36000, broadleaf: 43000 };
+const CLUSTER_BUDGET = { maple: 17000, pine: 20000, bamboo: 24000, birch: 28000, broadleaf: 26000 };
+const MEDIUM_CLUSTER_CAP = { maple: 9000, pine: 9000, bamboo: 14000, birch: 11000, broadleaf: 13000 };
+// 来自修订后 spec 的字面量（不引用源码导出对象做自证分母）：
+const LITERAL_MEAN_SPAN = { maple: 0.161, birch: 0.0623, bamboo: 0.029, broadleaf: 0.0852, pine: 0.0594 };
+const LITERAL_TARGET_SPAN = { maple: 0.14, birch: 0.042, bamboo: 0.022, broadleaf: 0.095, pine: 0.075 };
 const LEAF_BUDGET = { maple: 8000, pine: 0, bamboo: 15000, birch: 12000, broadleaf: 8000 };
 
 test('lodTier 按距离分三档', () => {
@@ -77,6 +81,9 @@ for (const id of ALL) {
       assert.equal(d.leaves.count, 0);
       assert.ok(d.clusters.count > 0);
       for (const k of d.clusters.kind) assert.ok(k === 0 || k === 1, `${id} ${tier} 不应出现 kind=${k}`);
+      if (tier === 'medium') {
+        assert.ok(d.clusters.count <= MEDIUM_CLUSTER_CAP[id], `${id} medium 卡片数 ${d.clusters.count} 超保守预算 ${MEDIUM_CLUSTER_CAP[id]}（移动端外溢）`);
+      }
     }
   });
 
@@ -112,6 +119,7 @@ for (const id of ALL) {
     const aspectWant = CARD_ASPECT[id];
     const spec = clusterSpec(id);
 
+    const meanSpansByKind = new Map();
     const byKind = new Map();
     for (let i = 0; i < d.clusters.count; i++) {
       const k = d.clusters.kind[i];
@@ -133,12 +141,24 @@ for (const id of ALL) {
       byKind.get(k).push(d.clusters.params[i * 4]);
     }
 
+    // meanSpan 与源码规格偏差必须在微小容差内（否则说明布局 span 被改动，须先同步 spec 与测试字面量）
+    assert.ok(Math.abs(spec.meanSpan - LITERAL_MEAN_SPAN[id]) < 0.004, `${id} meanSpan=${spec.meanSpan} 偏离 spec 字面量 ${LITERAL_MEAN_SPAN[id]}`);
+    const meanSpanLit = LITERAL_MEAN_SPAN[id];
+    const targetSpanLit = LITERAL_TARGET_SPAN[id];
+
+    // 松近景 kind=2 交叉卡平均卡宽字面量上限（防大面片 overdraw）
+    const crossSizes = byKind.get(2) || [];
+    if (crossSizes.length) {
+      const meanCrossSize = crossSizes.reduce((a, b) => a + b, 0) / crossSizes.length;
+      assert.ok(meanCrossSize < 1.05, `松 kind=2 交叉卡平均卡宽 ${meanCrossSize} 过大（字面量上限 1.05m）`);
+    }
+
     const ratioRange = { 0: [0.9, 1.12], 1: [1.1, 1.4], 3: [0.78, 1.0] };
     for (const k of [0, 1, 3]) {
       const arr = byKind.get(k) || [];
       if (!arr.length) continue;
-      const avgDrawnW = (arr.reduce((s, v) => s + v, 0) / arr.length) * spec.meanSpan;
-      const ratio = avgDrawnW / spec.targetSpan;
+      const avgDrawnW = (arr.reduce((s, v) => s + v, 0) / arr.length) * meanSpanLit;
+      const ratio = avgDrawnW / targetSpanLit;
       assert.ok(ratio >= ratioRange[k][0] && ratio <= ratioRange[k][1], `${id} kind=${k} 画叶宽比 ${ratio} 不在 ${ratioRange[k]}`);
     }
   });
