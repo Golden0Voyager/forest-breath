@@ -553,7 +553,7 @@ function bamboo(B, rng, S, q, tier, sunL) {
     B.trees.push(tree);
     const radialT = d < 16 ? 10 : d < 32 ? 6 : 5;
     const nSegT = d < 16 ? 3 : 2;
-    const { pts, arcS } = trunkCurve(B, rng, tree, p, y, H, r, 0.004, 0.85, nSegT, radialT, 0.4, 1);
+    const { pts, arcS } = trunkCurve(B, rng, tree, p, y, H, r, 0.0018, 0.85, nSegT, radialT, 0.4, 1);
     const crown = { x: tree.x, y: y + H * 0.7, z: tree.z, r: 1.35 };
     tree.crown = crown;
     const hue = lerp(S.leaf.hue[0], S.leaf.hue[1], rng());
@@ -590,6 +590,11 @@ function bamboo(B, rng, S, q, tier, sunL) {
         }
       }
     }
+    // 竹秆尖顶直接挂顶芽叶簇，避免最后一枝之上一截光竹尖
+    for (const tTop of [0.985, 0.998]) {
+      const P0 = polyAt(pts, tTop);
+      sites.push({ x: P0[0], y: P0[1], z: P0[2], d: norm((rng() - 0.5) * 0.4, 0.8, (rng() - 0.5) * 0.4), outer: true });
+    }
     computeSiteSunOcc(sites, sunL, crown.r);
 
     if (level === 0) {
@@ -621,7 +626,7 @@ function pine(B, rng, S, q, tier, sunL) {
     B.trees.push(tree);
     const radialT = d < 16 ? 9 : d < 32 ? 6 : 5;
     const nSegT = d < 16 ? 3 : 2;
-    const { top, pts } = trunkCurve(B, rng, tree, p, y, H, r, 0.03, 0.6, nSegT, radialT, 0.45, 1);
+    const { top, pts } = trunkCurve(B, rng, tree, p, y, H, r, 0.014, 0.6, nSegT, radialT, 0.45, 1);
     const hue = lerp(S.leaf.hue[0], S.leaf.hue[1], rng());
     const colorFn = makeColorFn('pine', S, hue);
     const sites = [];
@@ -672,7 +677,7 @@ function pine(B, rng, S, q, tier, sunL) {
           }
         }
         // 主枝外半段补少量锚点（远树 sites 主体）
-        const outerPts = d < 24 ? [0.78] : [0.45, 0.72, 1.0];
+        const outerPts = d < 24 ? [0.5, 0.74, 0.96] : [0.45, 0.72, 1.0];
         for (const tt of outerPts) {
           const P = qpoint(base, m, end, tt);
           sites.push({ x: P[0], y: P[1] + 0.07, z: P[2], d: norm(dx, droop + 0.25, dz) });
@@ -696,12 +701,16 @@ function pine(B, rng, S, q, tier, sunL) {
       B.tubeBezier(base, mc, end, 0.02, 0.006, tree, rng(), 0, 2, 3);
     }
 
+    // 松顶芽针叶簇包住主干顶端
+    for (let j = 0; j < 4; j++) {
+      sites.push({ x: top[0] + (rng() - 0.5) * 0.2, y: top[1] - 0.05 + j * 0.12, z: top[2] + (rng() - 0.5) * 0.2, d: norm((rng() - 0.5) * 0.5, 1, (rng() - 0.5) * 0.5) });
+    }
     tree.crown = { x: (top[0] + tree.x) * 0.5, y: y + H * 0.72, z: (top[2] + tree.z) * 0.5, r: Math.max(1.8, maxR * 0.9) };
     const crown = tree.crown;
     computeSiteSunOcc(sites, sunL, crown.r);
 
     if (level === 0) {
-      for (const s of sites) emitPineCrossCards(B, rng, s, B.cardBaseW, colorFn, tree);
+      for (const s of sites) emitPineCrossCards(B, rng, s, B.cardBaseW * 1.2, colorFn, tree);
       // 近景松也铺少量 kind=3 内层卡补齐冠层厚度（不占 D0 交叉卡预算）
       emitCardsDense(B, rng, crown, sites, sites.length * 0.85 * k, B.cardBaseW * 0.85, 3, colorFn, tree, 0.15);
     } else {
@@ -886,7 +895,7 @@ function birch(B, rng, S, q, tier, sunL) {
     B.trees.push(tree);
     const radialT = d < 16 ? 8 : d < 32 ? 6 : 5;
     const nSegT = d < 16 ? 3 : 2;
-    const { pts } = trunkCurve(B, rng, tree, p, y, H, r, 0.018, 1.05, nSegT, radialT, 0.5, 1);
+    const { pts } = trunkCurve(B, rng, tree, p, y, H, r, 0.005, 1.05, nSegT, radialT, 0.5, 1);
 
     // 约 30% 近中景白桦带一根低位伴生干（多干丛生感）
     const addCompanion = rng() < 0.3;
@@ -911,7 +920,8 @@ function birch(B, rng, S, q, tier, sunL) {
       const dx = Math.cos(a);
       const dz = Math.sin(a);
       const c = [base[0] + dx * L * 0.55, base[1] + L * 0.42, base[2] + dz * L * 0.55];
-      const end = [base[0] + dx * L, base[1] + L * 0.06, base[2] + dz * L];
+      const upTurn = t > 0.7 ? (t - 0.7) * 2.2 : 0;
+      const end = [base[0] + dx * L, base[1] + L * (0.06 + upTurn), base[2] + dz * L];
       B.tubeBezier(base, c, end, 0.028, 0.005, tree, rng(), 0, 3, d < 16 ? 6 : 4);
 
       // 每条一级枝挂 3 条下垂细枝，细枝上布互生下垂锚点
@@ -926,6 +936,13 @@ function birch(B, rng, S, q, tier, sunL) {
         innerSites.push({ x: midP[0], y: midP[1], z: midP[2], d: pendDir, outer: false });
         outerPool.push({ x: E3[0], y: E3[1], z: E3[2], d: pendDir, outer: true });
       }
+    }
+    // 顶梢叶枝锚点包住桦树顶芽
+    for (let j = 0; j < 8; j++) {
+      const tt = 0.86 + (0.13 * j) / 7;
+      const P0 = polyAt(pts, tt);
+      const aT = j * 2.4;
+      outerPool.push({ x: P0[0] + Math.cos(aT) * 0.16, y: P0[1], z: P0[2] + Math.sin(aT) * 0.16, d: norm(Math.cos(aT) * 0.4, 0.2, Math.sin(aT) * 0.4), outer: true });
     }
     const allSites = innerSites.concat(outerPool);
     computeSiteSunOcc(allSites, sunL, crown.r);
