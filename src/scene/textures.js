@@ -159,6 +159,7 @@ export function clusterTexture(shape, size = 512) {
     const scaleAvg = (boxW / bb.w + boxH / bb.h) * 0.5;
     const shadeB = Math.round(l.shade * 245);
 
+    const opts = { tiltX: l.tiltX, tiltY: l.tiltY, shadeB, scaleAvg, size };
     for (const [ctx, isCn] of [[cn, true], [ca, false]]) {
       ctx.save();
       ctx.translate(px, py);
@@ -166,8 +167,8 @@ export function clusterTexture(shape, size = 512) {
       // 负 Y 缩放把 leafspec 的叶尖 (+y) 转到画布上方，行翻转后对应卡面 +y；rot 满足方向 (sin(rot), cos(rot))
       ctx.scale(boxW / bb.w, -boxH / bb.h);
       ctx.translate(-bb.cx, -bb.cy);
-      if (isCn) paintSingleContextLeaf(ctx, shape, { tiltX: l.tiltX, tiltY: l.tiltY, shadeB, scaleAvg, size, isCn: true });
-      else paintSingleContextLeaf(ctx, shape, { isCn: false });
+      // ca 与 cn 使用完全相同的变换与缩放参数，保证线宽/位置一致（漏传 scaleAvg 会把线宽放大百倍形成黑团）
+      paintSingleContextLeaf(ctx, shape, { ...opts, isCn });
       ctx.restore();
     }
   }
