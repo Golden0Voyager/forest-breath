@@ -1,0 +1,118 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createMaterials } from '../src/scene/materials.js';
+import { makeShared, COMMON } from '../src/scene/glsl.js';
+
+const sh = makeShared();
+const m = createMaterials(sh);
+
+function varyingsOf(src) {
+  const out = new Set();
+  const re = /varying\s+\w+\s+(\w+)\s*;/g;
+  let mt;
+  while ((mt = re.exec(src)) !== null) out.add(mt[1]);
+  return [...out].sort();
+}
+
+test('叶片/簇卡/飘叶关闭 alphaToCoverage 且材质键集合完整', () => {
+  for (const k of ['leaf', 'cluster', 'falling']) assert.equal(m[k].alphaToCoverage, false, `${k} 不应开启 alphaToCoverage`);
+  for (const key of ['sky', 'ground', 'water', 'trunk', 'leaf', 'cluster', 'falling', 'grass', 'rain', 'shaft', 'mist', 'motes', 'fireflies', 'shadowSolid', 'shadowLeaf', 'shadowCluster']) {
+    assert.ok(m[key], `缺少材质 ${key}`);
+  }
+});
+
+test('uUvRect 仅簇卡与簇卡阴影持有且为 Vector4', () => {
+  assert.ok(m.cluster.uniforms.uUvRect.value.isVector4);
+  assert.ok(m.shadowCluster.uniforms.uUvRect.value.isVector4);
+  assert.equal(m.leaf.uniforms.uUvRect, undefined);
+  assert.equal(m.shadowLeaf.uniforms.uUvRect, undefined);
+  assert.ok(m.cluster.vertexShader.includes('uUvRect.xy + uv * uUvRect.zw'));
+  assert.ok(m.shadowCluster.vertexShader.includes('uUvRect.xy + uv * uUvRect.zw'));
+});
+
+test('LEAF_FRAG 的 9 个 varyings 与三个共用它的顶点着色器完全一致', () => {
+  const f = varyingsOf(m.leaf.fragmentShader);
+  assert.equal(f.length, 9, `LEAF_FRAG varyings 应为 9 个，实际 ${f.join(',')}`);
+  for (const mat of [m.leaf, m.cluster, m.falling]) {
+    assert.deepEqual(varyingsOf(mat.vertexShader), f);
+    assert.equal(mat.fragmentShader, m.leaf.fragmentShader, '三者必须共用同一个 LEAF_FRAG');
+  }
+});
+
+test('其它材质对（树干/地面/草）顶点与片元 varying 声明一致', () => {
+  for (const k of ['trunk', 'ground', 'grass', 'water']) {
+    assert.deepEqual(varyingsOf(m[k].vertexShader), varyingsOf(m[k].fragmentShader), `${k} varyings 不匹配`);
+  }
+});
+
+test('所有含 COMMON 的材质都具备全部 COMMON uniform（含 uNoiseTex 与 uShadowMap）', () => {
+  const commonUniforms = [];
+  const re = /uniform\s+\w+\s+(\w+)\s*(?:\[\d+\])?\s*;/g;
+  let mt;
+  while ((mt = re.exec(COMMON)) !== null) commonUniforms.push(mt[1]);
+  assert.ok(commonUniforms.includes('uNoiseTex'));
+  assert.ok(commonUniforms.includes('uShadowMap'));
+  for (const u of commonUniforms) assert.ok(u in sh, `makeShared 缺少 ${u}`);
+
+  const withCommon = ['sky', 'ground', 'water', 'trunk', 'leaf', 'cluster', 'falling', 'grass', 'rain', 'shaft', 'mist', 'motes', 'fireflies'];
+  for (const k of withCommon) {
+    for (const u of commonUniforms) {
+      assert.ok(u in m[k].uniforms, `${k} 材质 uniforms 缺少 COMMON uniform ${u}`);
+    }
+  }
+});
+
+test('uAspect 在叶顶点着色器中只声明一次，阴影不重复声明内置 attribute', () => {
+  for (const key of ['leaf', 'shadowLeaf']) {
+    const vs = m[key].vertexShader;
+    assert.equal(vs.split('uniform float uAspect').length - 1, 1, `${key} uAspect 声明次数异常`);
+  }
+  for (const k of ['shadowSolid', 'shadowLeaf', 'shadowCluster']) {
+    const vs = m[k].vertexShader;
+    for (const builtin of ['position', 'normal', 'uv']) {
+      assert.ok(!vs.includes(`attribute vec3 ${builtin};`) && !vs.includes(`attribute vec2 ${builtin};`), `${k} 不得重复声明内置 attribute ${builtin}`);
+    }
+  }
+});
+
+test('阴影组合规则与主/影同源形变函数契约', () => {
+  // 剥掉共享 COMMON 片段（其中含函数定义），只检查各材质自身代码中的调用点
+  const bodyOnly = (src) => src.split(COMMON).join('');
+  assert.ok(bodyOnly(m.ground.fragmentShader).includes('sunVis('));
+  assert.ok(bodyOnly(m.grass.fragmentShader).includes('sunVis('));
+  for (const k of ['trunk', 'leaf', 'cluster', 'water', 'falling']) {
+    assert.ok(!bodyOnly(m[k].fragmentShader).includes('sunVis('), `${k} 不得调用 sunVis/G_shadow`);
+    assert.ok(!bodyOnly(m[k].fragmentShader).includes('groundShadowAt('), `${k} 不得调用 groundShadowAt`);
+  }
+  assert.ok(m.falling.vertexShader.includes('vShadowRecv = 0.0'));
+
+  assert.ok(m.leaf.vertexShader.includes('leafWorldPos('));
+  assert.ok(m.shadowLeaf.vertexShader.includes('leafWorldPos('));
+  assert.ok(m.cluster.vertexShader.includes('clusterWorldPos('));
+  assert.ok(m.shadowCluster.vertexShader.includes('clusterWorldPos('));
+  assert.ok(m.shadowSolid.vertexShader.includes('swayOffset('));
+  assert.ok(m.trunk.vertexShader.includes('swayOffset('));
+
+  for (const k of ['shadowSolid', 'shadowLeaf', 'shadowCluster']) {
+    assert.ok(!m[k].fragmentShader.includes('packDepth'), `${k} 不应写 packDepth`);
+    assert.ok(m[k].fragmentShader.includes('gl_FragColor = vec4(1.0)'), `${k} 颜色附件写常数，深度写 depthTexture`);
+  }
+  assert.ok(m.shadowLeaf.uniforms.uTime === sh.uTime, '阴影材质与主材质须共享 uTime 引用');
+  assert.ok(m.shadowCluster.uniforms.uGust === sh.uGust, '阴影材质与主材质须共享 uGust 引用');
+});
+
+test('树皮、地面细节与叶法线强度 uniform 齐全', () => {
+  for (const u of ['uBarkTex', 'uBarkTwigTex', 'uBarkTileW', 'uBarkTileH', 'uBarkNormalStr', 'uMossColor', 'uBarkType', 'uBarkA', 'uBarkB', 'uBarkC', 'uWet']) {
+    assert.ok(u in m.trunk.uniforms, `trunk 缺 uniform ${u}`);
+  }
+  assert.equal(m.trunk.uniforms.uBarkTileW.value, 0.55);
+  assert.ok(m.trunk.uniforms.uMossColor.value.isColor);
+  assert.ok('uGroundDetail' in m.ground.uniforms);
+  for (const k of ['leaf', 'cluster', 'falling']) {
+    for (const u of ['uNormalStrength', 'uMipAlphaBoost', 'uAlphaTest', 'uTexSize', 'uSheen', 'uWet']) assert.ok(u in m[k].uniforms, `${k} 缺 ${u}`);
+  }
+  for (const k of ['shadowLeaf', 'shadowCluster']) {
+    for (const u of ['uAlphaTest', 'uMipAlphaBoost', 'uTexSize', 'uLeaf']) assert.ok(u in m[k].uniforms, `${k} 缺 ${u}`);
+  }
+  assert.ok(m.grass.vertexShader.includes('attribute vec4 aParams;'));
+});
