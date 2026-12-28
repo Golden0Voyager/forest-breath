@@ -1,10 +1,13 @@
-// 森林生成：按树种在溪谷两侧撒树，生成弯曲枝干（合并成单个网格）与叶簇（D0 弯曲叶片 / D1、D2 叶簇卡片）。
-// 输出的是纯数据（Float32Array），由 world.js 交给 GPU。
+// 森林生成：按树种在溪谷两侧撒树，生成弯曲枝干（合并单网格）与叶簇（D0 弯曲叶片 / D1、D2 枝叶喷雾卡）。
+// 纯 JS 数据生成（不 import three / 不碰 DOM），确定性种子，输出纯 TypedArray 供 world.js 上传 GPU。
+// 坐标契约：leaves.params=[size,phase,ao,flex]（地面落叶 flex=0），clusters.params=[size,aspect,phase,ao]，
+// clusters.kind：0=D1 中景标准卡，1=D2 远景卡，2=松 D0 针束交叉卡，3=D0 树冠内层卡；aspect 一律取 CARD_ASPECT。
 
 import { mulberry32 } from '../audio/buffers.js';
 import { groundY, creekX } from './terrain.js';
 import { lerp, clamp } from '../util/math.js';
 import { createTubeBuffers, bezier3, emitTube, finishTubeBuffers } from './tubes.js';
+import { CARD_ASPECT, D0_QUAD, baseCardWidth } from './leafspec.js';
 
 const TAU = Math.PI * 2;
 
@@ -12,47 +15,51 @@ export const SPECIES = {
   bamboo: {
     count: 420, minDist: 0.85, clearR: 4.4, creekGap: 2.0, radius: 44, flex: 1.5,
     barkType: 0, bark: ['#6d8c3a', '#9aa84c', '#3b4a22'],
-    leaf: { w: [0.06, 0.09], aspect: 4.4, hue: [74, 104], sat: [0.42, 0.62], lit: [0.3, 0.46] },
-    leavesPerCluster: 6, clusterAspect: 0.75, leafFlex: 1.25,
+    leaf: { w: D0_QUAD.bamboo.w, aspect: D0_QUAD.bamboo.aspect, hue: [74, 104], sat: [0.42, 0.62], lit: [0.3, 0.46] },
+    leavesPerCluster: 10, leafFlex: 1.25,
     litter: 0.7, litterHue: [48, 70],
   },
   pine: {
     count: 86, minDist: 3.3, clearR: 6, creekGap: 2.6, radius: 58, flex: 0.6,
     barkType: 1, bark: ['#5b4234', '#8a6a52', '#2a1e18'],
-    leaf: { w: [0.55, 0.9], aspect: 1.0, hue: [138, 165], sat: [0.3, 0.45], lit: [0.15, 0.27] },
-    leavesPerCluster: 7, clusterAspect: 1.0, leafFlex: 0.8,
+    leaf: { w: D0_QUAD.pine.w, aspect: D0_QUAD.pine.aspect, hue: [138, 165], sat: [0.3, 0.45], lit: [0.15, 0.27] },
+    leavesPerCluster: 7, leafFlex: 0.8, fallQuadW: 0.26,
     litter: 0.5, litterHue: [22, 36], litterS: 0.35, litterL: [0.16, 0.28],
   },
   maple: {
     count: 62, minDist: 4.4, clearR: 6.5, creekGap: 2.8, radius: 56, flex: 0.9,
     barkType: 2, bark: ['#4f4038', '#7a675a', '#2c221d'],
-    leaf: { w: [0.22, 0.34], aspect: 1.0, hue: [4, 48], sat: [0.72, 0.92], lit: [0.42, 0.58] },
-    leavesPerCluster: 6, clusterAspect: 1.1, leafFlex: 1,
+    leaf: { w: D0_QUAD.maple.w, aspect: D0_QUAD.maple.aspect, hue: [4, 48], sat: [0.72, 0.92], lit: [0.42, 0.58] },
+    leavesPerCluster: 10, leafFlex: 1,
     litter: 1.0, litterHue: [8, 40],
   },
   birch: {
     count: 78, minDist: 3.0, clearR: 5.5, creekGap: 2.5, radius: 54, flex: 1.2,
     barkType: 3, bark: ['#e9e6dc', '#f6f4ec', '#2b2622'],
-    leaf: { w: [0.14, 0.21], aspect: 1.0, hue: [52, 82], sat: [0.6, 0.82], lit: [0.45, 0.6] },
-    leavesPerCluster: 7, clusterAspect: 1.0, leafFlex: 1.2,
+    leaf: { w: D0_QUAD.birch.w, aspect: D0_QUAD.birch.aspect, hue: [52, 82], sat: [0.6, 0.82], lit: [0.45, 0.6] },
+    leavesPerCluster: 14, leafFlex: 1.2,
     litter: 0.5, litterHue: [44, 66],
   },
   broadleaf: {
     count: 58, minDist: 4.8, clearR: 7, creekGap: 3.0, radius: 56, flex: 0.8,
     barkType: 4, bark: ['#3d332b', '#5d5044', '#3f5a2e'],
-    leaf: { w: [0.32, 0.48], aspect: 1.0, hue: [96, 140], sat: [0.4, 0.6], lit: [0.2, 0.34] },
-    leavesPerCluster: 6, clusterAspect: 1.1, leafFlex: 1,
+    leaf: { w: D0_QUAD.broadleaf.w, aspect: D0_QUAD.broadleaf.aspect, hue: [96, 140], sat: [0.4, 0.6], lit: [0.2, 0.34] },
+    leavesPerCluster: 10, leafFlex: 1,
     litter: 0.6, litterHue: [50, 90], litterS: 0.45, litterL: [0.14, 0.24],
   },
 };
 
-// 镜头四周几棵"迎客"树，保证近景有主体
 const HEROES = [
   [-5.6, -7.6],
   [6.6, -10.8],
   [-7.6, 3.2],
   [5.6, 5.8],
 ];
+
+const smooth01 = (x) => {
+  const t = clamp(x, 0, 1);
+  return t * t * (3 - 2 * t);
+};
 
 function hslToLinear(h, s, l) {
   const k = (n) => (n + h / 30) % 12;
@@ -100,6 +107,33 @@ function polyAt(pts, t) {
   return [lerp(a[0], b[0], u), lerp(a[1], b[1], u), lerp(a[2], b[2], u)];
 }
 
+/** 沿折线累计弧长 s 精确线性插值位置（与 emitTube 的 uv.y = s 一一对应）。 */
+export function pointAtArcLength(pts, arcS, s) {
+  const last = arcS.length - 1;
+  const sc = clamp(s, 0, arcS[last]);
+  let i = 0;
+  while (i < last - 1 && arcS[i + 1] < sc) i++;
+  const segLen = arcS[i + 1] - arcS[i] || 1e-9;
+  const u = clamp((sc - arcS[i]) / segLen, 0, 1);
+  const a = pts[i];
+  const b = pts[i + 1];
+  return [lerp(a[0], b[0], u), lerp(a[1], b[1], u), lerp(a[2], b[2], u)];
+}
+
+/** 竹侧枝节位基点：取中心线弧长 s = internode*k 且高度占比在 [0.40, 0.97] 的节中心，升序输出。 */
+export function bambooBranchBases(pts, arcS, groundYVal, H, internode = 0.55) {
+  const out = [];
+  const sMax = arcS[arcS.length - 1];
+  const kMax = Math.floor((sMax + 1e-9) / internode);
+  for (let k = 1; k <= kMax; k++) {
+    const s = k * internode;
+    const p = pointAtArcLength(pts, arcS, s);
+    const hFrac = (p[1] - groundYVal) / H;
+    if (hFrac >= 0.4 - 1e-9 && hFrac <= 0.97 + 1e-9) out.push({ x: p[0], y: p[1], z: p[2], s });
+  }
+  return out;
+}
+
 function makeLeafStore() {
   return { center: [], normal: [], axis: [], params: [], color: [], tree: [] };
 }
@@ -117,7 +151,10 @@ function packLeaves(s) {
 }
 
 class Builder {
-  constructor() {
+  constructor(speciesId) {
+    this.speciesId = speciesId;
+    this.cardAspect = CARD_ASPECT[speciesId];
+    this.cardBaseW = baseCardWidth(speciesId);
     this.tubes = createTubeBuffers();
     this.trees = [];
     this._leaves = makeLeafStore();
@@ -126,29 +163,30 @@ class Builder {
     this.kind = [];
   }
 
-  tube(points, r0, r1, tree, seed, flare = 0, radial = 5) {
-    emitTube(this.tubes, points, r0, r1, { tree: [tree.x, tree.y, tree.z, tree.h], seed, flare }, { radial, rootFlare: flare });
+  tube(points, r0, r1, tree, seed, flare = 0, radial = 5, culm = 1) {
+    emitTube(this.tubes, points, r0, r1, { tree: [tree.x, tree.y, tree.z, tree.h], seed, flare, culm }, { radial, rootFlare: flare });
+    return points;
   }
 
-  tubeBezier(a, c, b, r0, r1, tree, seed, flare = 0, n = 4, radial = 5) {
-    this.tube(bezier3(a, c, b, n), r0, r1, tree, seed, flare, radial);
+  tubeBezier(a, c, b, r0, r1, tree, seed, flare = 0, n = 3, radial = 5, culm = 1) {
+    return this.tube(bezier3(a, c, b, n), r0, r1, tree, seed, flare, radial, culm);
   }
 
-  /** 多段贝塞尔合成一条连续管：交界处共用环，避免分段之间出现楔形缝隙，半径平滑过渡。 */
-  tubeChain(segs, rStart, rMid, rEnd, tree, seed, flare = 0, n = 4, radial = 7) {
+  /** 多段贝塞尔合成连续管并返回实际传给 emitTube 的折线点数组。 */
+  tubeChain(segs, rStart, rMid, rEnd, tree, seed, flare = 0, n = 3, radial = 7, culm = 1) {
     let pts = [];
     for (let i = 0; i < segs.length; i++) {
       const [a, c, b] = segs[i];
       const part = bezier3(a, c, b, n);
       pts = i === 0 ? pts.concat(part) : pts.concat(part.slice(1));
     }
-    const sm = (x) => x * x * (3 - 2 * x);
-    const profile = (t) => (t < 0.5 ? lerp(rStart, rMid, sm(t * 2)) : lerp(rMid, rEnd, sm((t - 0.5) * 2)));
-    emitTube(this.tubes, pts, rStart, rEnd, { tree: [tree.x, tree.y, tree.z, tree.h], seed, flare }, { radial, rootFlare: flare, radiusAt: profile });
+    const profile = (t) => (t < 0.5 ? lerp(rStart, rMid, smooth01(t * 2)) : lerp(rMid, rEnd, smooth01((t - 0.5) * 2)));
+    emitTube(this.tubes, pts, rStart, rEnd, { tree: [tree.x, tree.y, tree.z, tree.h], seed, flare, culm }, { radial, rootFlare: flare, radiusAt: profile });
+    return pts;
   }
 
-  /** 往叶片桶（或落叶桶）写一片叶：params = [size, phase, ao, flex]。 */
-  _pushLeaf(s, cx, cy, cz, nx, ny, nz, ax, ay, az, size, phase, ao, flex, col, tree) {
+  leaf(cx, cy, cz, nx, ny, nz, ax, ay, az, size, phase, ao, flex, col, tree) {
+    const s = this._leaves;
     s.center.push(cx, cy, cz);
     s.normal.push(nx, ny, nz);
     s.axis.push(ax, ay, az);
@@ -157,15 +195,16 @@ class Builder {
     s.tree.push(tree.x, tree.y, tree.z, tree.h);
   }
 
-  leaf(...args) {
-    this._pushLeaf(this._leaves, ...args);
-  }
-
   litterLeaf(...args) {
-    this._pushLeaf(this._litter, ...args);
+    const s = this._litter;
+    s.center.push(args[0], args[1], args[2]);
+    s.normal.push(args[3], args[4], args[5]);
+    s.axis.push(args[6], args[7], args[8]);
+    s.params.push(args[9], args[10], args[11], args[12]);
+    s.color.push(args[13][0], args[13][1], args[13][2]);
+    s.tree.push(args[14].x, args[14].y, args[14].z, args[14].h);
   }
 
-  /** 叶簇卡片：params = [size, aspect, phase, ao]，kind 0=D1、1=D2、2=松针近景交叉卡。 */
   cluster(cx, cy, cz, nx, ny, nz, ax, ay, az, size, aspect, phase, ao, col, tree, kind) {
     const s = this._clusters;
     s.center.push(cx, cy, cz);
@@ -198,13 +237,12 @@ class Builder {
   }
 }
 
-/** 冠层烘焙 AO：0.35（树冠内部/底部）到 1（顶部外缘）。 */
 export function crownAO(crown, x, y, z) {
   const r = crown.r || 1;
   const nx = (x - crown.x) / r;
   const ny = (y - crown.y) / r;
   const nz = (z - crown.z) / r;
-  const rad = Math.hypot(nx, ny, nz);
+  const rad = Math.sqrt(nx * nx + ny * ny + nz * nz);
   const shell = clamp((rad - 0.25) / 0.65, 0, 1);
   const top = clamp(ny * 0.5 + 0.5, 0, 1);
   return 0.35 + 0.65 * (0.55 * shell + 0.45 * top);
@@ -230,9 +268,7 @@ function scatter(rng, S, heroes = []) {
       for (let j = -1; j <= 1; j++) {
         const arr = grid.get(gx + i + ',' + (gz + j));
         if (!arr) continue;
-        for (const p of arr) {
-          if ((p.x - x) ** 2 + (p.z - z) ** 2 < S.minDist * S.minDist) return;
-        }
+        for (const p of arr) if ((p.x - x) ** 2 + (p.z - z) ** 2 < S.minDist * S.minDist) return;
       }
     }
     const k = key(x, z);
@@ -250,15 +286,105 @@ function scatter(rng, S, heroes = []) {
   return pts;
 }
 
-// 近处的叶簇更密，远处的更稀疏（由卡片数量与尺寸共同维持树冠轮廓）
 const lodOf = (d) => (d < 16 ? 1.15 : d < 32 ? 0.85 : 0.5);
 
-function leafColor(S, hue, rng, jitter = 14) {
-  return hslToLinear(hue + (rng() - 0.5) * jitter, lerp(S.leaf.sat[0], S.leaf.sat[1], rng()), lerp(S.leaf.lit[0], S.leaf.lit[1], rng()));
+/** 解析太阳方向为归一化三元组。 */
+function parseSunDir(sunDir) {
+  let x = -0.4;
+  let y = 0.7;
+  let z = -0.55;
+  if (Array.isArray(sunDir) || ArrayBuffer.isView(sunDir)) {
+    x = Number(sunDir[0]);
+    y = Number(sunDir[1]);
+    z = Number(sunDir[2]);
+  } else if (sunDir && typeof sunDir === 'object') {
+    x = Number(sunDir.x);
+    y = Number(sunDir.y);
+    z = Number(sunDir.z);
+  }
+  if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return [-0.4, 0.7, -0.55].map((v, i, a) => v / Math.hypot(...a));
+  const l = Math.hypot(x, y, z);
+  return l > 1e-6 ? [x / l, y / l, z / l] : [0, 1, 0];
 }
 
-// 树干：两段贝塞尔，带轻微 S 弯，地面下 0.5m 起，根部外扩 0.6
-function trunkCurve(B, rng, tree, p, y, H, r0, r1, bend = 0.6) {
+/** 每棵树各叶簇锚点沿太阳方向的自遮蔽：空间桶 + 射线垂距累计，写回 site.sunOcc ∈ [0.05, 1]。 */
+function computeSiteSunOcc(sites, sunL, crownR) {
+  const n = sites.length;
+  if (!n) return;
+  const cell = Math.max(0.7, crownR * 0.38);
+  const grid = new Map();
+  const keyOf = (gx, gz) => gx + ',' + gz;
+  for (let i = 0; i < n; i++) {
+    const k = keyOf(Math.floor(sites[i].x / cell), Math.floor(sites[i].z / cell));
+    if (!grid.has(k)) grid.set(k, []);
+    grid.get(k).push(i);
+  }
+  const maxR = Math.max(0.8, crownR * 2.2);
+  const radSpan = Math.min(2, Math.ceil(maxR / cell));
+  const occR = Math.min(0.36, crownR * 0.22);
+  const occR2 = occR * occR;
+  const [lx, ly, lz] = sunL;
+  const alongMax = crownR * 2.6;
+
+  for (let i = 0; i < n; i++) {
+    const p = sites[i];
+    const gx0 = Math.floor(p.x / cell);
+    const gz0 = Math.floor(p.z / cell);
+    let occWeight = 0;
+    for (let dx = -radSpan; dx <= radSpan; dx++) {
+      for (let dz = -radSpan; dz <= radSpan; dz++) {
+        const arr = grid.get(keyOf(gx0 + dx, gz0 + dz));
+        if (!arr) continue;
+        for (const j of arr) {
+          if (j === i) continue;
+          const q = sites[j];
+          const vx = q.x - p.x;
+          const vy = q.y - p.y;
+          const vz = q.z - p.z;
+          const along = vx * lx + vy * ly + vz * lz;
+          if (along <= 0.12 || along >= alongMax) continue;
+          const v2 = vx * vx + vy * vy + vz * vz;
+          const perp2 = Math.max(0, v2 - along * along);
+          if (perp2 < occR2) occWeight += 1 - Math.sqrt(perp2) / occR;
+        }
+      }
+    }
+    p.sunOcc = clamp(Math.exp(-occWeight * 0.85), 0.05, 1);
+  }
+}
+
+function instanceAO(crown, x, y, z, sunOcc) {
+  return clamp(crownAO(crown, x, y, z) * 0.55 + sunOcc * 0.45, 0.15, 1);
+}
+
+/** 各树种随受晒度变化的叶色（秋色向阳红、内膛金橙；桦内绿外金；竹内翠外嫩；夏夜月光冷调）。 */
+function makeColorFn(speciesId, S, hue) {
+  return (rng, sunOcc = 0.7) => {
+    const so = clamp(sunOcc, 0, 1);
+    if (speciesId === 'maple') {
+      const h = lerp(40, 11, smooth01((so - 0.25) / 0.63)) + (rng() - 0.5) * 8;
+      return hslToLinear(h, 0.74 + rng() * 0.16, 0.42 + rng() * 0.14);
+    }
+    if (speciesId === 'birch') {
+      return hslToLinear(lerp(74, 52, so) + (rng() - 0.5) * 8, 0.62 + rng() * 0.18, 0.45 + rng() * 0.14);
+    }
+    if (speciesId === 'bamboo') {
+      return hslToLinear(lerp(102, 78, so) + (rng() - 0.5) * 8, 0.42 + rng() * 0.18, 0.3 + rng() * 0.16);
+    }
+    if (speciesId === 'broadleaf') {
+      const base = hslToLinear(lerp(126, 106, so) + (rng() - 0.5) * 10, 0.42 + rng() * 0.16, lerp(S.leaf.lit[0], S.leaf.lit[1], rng()));
+      const gain = lerp(0.8, 1.12, so);
+      return [base[0] * gain, base[1] * gain, base[2] * gain];
+    }
+    // pine
+    const base = hslToLinear(hue + (rng() - 0.5) * 12, lerp(S.leaf.sat[0], S.leaf.sat[1], rng()), lerp(S.leaf.lit[0], S.leaf.lit[1], rng()));
+    const gain = lerp(0.78, 1.12, so);
+    return [base[0] * gain, base[1] * gain, base[2] * gain];
+  };
+}
+
+// 树干：两段贝塞尔到全高 H，返回 tubeChain 实际使用的折线 pts 与累计弧长 arcS
+function trunkCurve(B, rng, tree, p, y, H, r0, r1, bend = 0.6, nSeg = 3, radial = 10, flare = 0.6, culm = 1) {
   const lx = (rng() - 0.5) * 2 * bend;
   const lz = (rng() - 0.5) * 2 * bend;
   const bx = (rng() - 0.5) * 0.7;
@@ -269,17 +395,20 @@ function trunkCurve(B, rng, tree, p, y, H, r0, r1, bend = 0.6) {
   const rMid = lerp(r0, r1, 0.45);
   const c1 = [a[0] - bx * 0.3, a[1] + H * 0.24, a[2] - bz * 0.3];
   const c2 = [top[0] + bx * 0.3, lerp(m[1], top[1], 0.55), top[2] + bz * 0.3];
-  B.tubeChain([[a, c1, m], [m, c2, top]], r0, rMid, r1, tree, rng(), 0.6, 4, 7);
-  const pts = bezier3(a, c1, m, 8).concat(bezier3(m, c2, top, 8).slice(1));
-  return { top, pts };
+  const pts = B.tubeChain([[a, c1, m], [m, c2, top]], r0, rMid, r1, tree, rng(), flare, nSeg, radial, culm);
+  const arcS = [0];
+  for (let i = 1; i < pts.length; i++) {
+    arcS.push(arcS[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1], pts[i][2] - pts[i - 1][2]));
+  }
+  return { top, pts, arcS };
 }
 
-// 某个 LOD 下的一簇叶片：沿簇主轴 + 向外/向上偏置 + 少量随机抖动
+// D0 单片叶簇：挂在细枝末端等外圈锚点
 function emitLeafCluster(B, rng, S, crown, tree, site, n, flex, colorFn, style) {
-  const { x, y, z, d } = site; // d 为附着枝方向
+  const { x, y, z, d } = site;
+  const sunOcc = site.sunOcc ?? 0.7;
   const outH = norm(x - crown.x, 0, z - crown.z);
-  const outL = Math.hypot(x - crown.x, z - crown.z);
-  if (outL < 0.05) {
+  if (Math.hypot(x - crown.x, z - crown.z) < 0.05) {
     outH[0] = d[0];
     outH[2] = d[2];
     const l = Math.hypot(outH[0], outH[2]) || 1;
@@ -295,8 +424,7 @@ function emitLeafCluster(B, rng, S, crown, tree, site, n, flex, colorFn, style) 
     let py = y;
     let pz = z;
     if (style === 'bamboo') {
-      // 下垂扇状展开
-      const fan = ((i / Math.max(1, n - 1)) - 0.5) * 2.2 + (rng() - 0.5) * 0.35;
+      const fan = ((i / Math.max(1, n - 1)) - 0.5) * 2.2 + (rng() - 0.5) * 0.3;
       const pxDir = -outH[2];
       const pzDir = outH[0];
       [ax, ay, az] = norm(
@@ -304,96 +432,61 @@ function emitLeafCluster(B, rng, S, crown, tree, site, n, flex, colorFn, style) 
         -0.85 - rng() * 0.35,
         outH[2] * 0.45 + pzDir * Math.sin(fan) * 0.75 + d[2] * 0.35,
       );
-      py -= (i / Math.max(1, n - 1)) * 0.12;
+      py -= (i / Math.max(1, n - 1)) * 0.08;
     } else if (style === 'birch') {
-      // 沿下垂小枝互生
       const side = i % 2 === 0 ? 1 : -1;
       const s = i / Math.max(1, n - 1);
       const shootX = d[0] * 0.5 + (rng() - 0.5) * 0.2;
       const shootZ = d[2] * 0.5 + (rng() - 0.5) * 0.2;
-      px += shootX * s + (-d[2]) * side * 0.07 * s;
-      py += -0.32 * s;
-      pz += shootZ * s + d[0] * side * 0.07 * s;
-      [ax, ay, az] = norm(outH[0] * 0.5 + (-d[2]) * side * 0.65, -0.45 - rng() * 0.35, outH[2] * 0.5 + d[0] * side * 0.65);
+      px += shootX * s + (-d[2]) * side * 0.04 * s;
+      py += -0.22 * s;
+      pz += shootZ * s + d[0] * side * 0.04 * s;
+      [ax, ay, az] = norm(outH[0] * 0.4 + (-d[2]) * side * 0.6, -0.55 - rng() * 0.3, outH[2] * 0.4 + d[0] * side * 0.6);
     } else {
-      // 枫/阔叶：掌状围绕枝梢聚簇
       const a = (i / n) * TAU + rng() * 0.9;
-      const el = -0.25 + rng() * 0.95;
-      const gr = 0.12 + rng() * 0.24;
+      const el = -0.2 + rng() * 0.95;
+      const gr = 0.07 + rng() * 0.16;
       px += Math.cos(a) * gr;
-      py += (rng() - 0.35) * 0.26;
+      py += (rng() - 0.35) * 0.18;
       pz += Math.sin(a) * gr;
       [ax, ay, az] = norm(Math.cos(a) * Math.cos(el) * 0.85 + outH[0] * 0.3 + d[0] * 0.3, Math.sin(el) * 0.6 + 0.1, Math.sin(a) * Math.cos(el) * 0.85 + outH[2] * 0.3 + d[2] * 0.3);
     }
-    const ao = Math.min(1, crownAO(crown, px, py, pz) + 0.05);
+    const ao = instanceAO(crown, px, py, pz, sunOcc);
     const nx = outH[0] * 0.55 + (rng() - 0.5) * 1.1;
     const ny = 0.55 + rng() * 0.6;
     const nz = outH[2] * 0.55 + (rng() - 0.5) * 1.1;
-    // 叶柄（纹理 v=0 端）贴近枝节，叶尖沿 ax 伸出
     const reach = size * S.leaf.aspect * 0.5;
-    B.leaf(px + ax * reach, py + ay * reach, pz + az * reach, nx, ny, nz, ax, ay, az, size, rng(), ao, flex, colorFn(rng), tree);
+    B.leaf(px + ax * reach, py + ay * reach, pz + az * reach, nx, ny, nz, ax, ay, az, size, rng(), ao, flex, colorFn(rng, sunOcc), tree);
   }
 }
 
-// 一张叶簇卡片：法线混合“朝外”和“自由体积朝向”，避免整棵树像一圈空壳广告牌
-function emitCard(B, rng, S, crown, site, size, aspect, kind, col, tree) {
+// 一张枝叶喷雾卡：长轴沿小枝方向展开，法线与长轴保证不正交退化（|dot| ≤ 0.86）
+function emitCard(B, rng, crown, site, size, kind, colorFn, tree, droopBias = 0.22) {
   const { x, y, z, d } = site;
+  const sunOcc = site.sunOcc ?? 0.7;
   const outH = norm(x - crown.x, 0, z - crown.z);
-  if (Math.hypot(x - crown.x, z - crown.z) < 0.05) {
-    outH[0] = d[0];
-    outH[2] = d[2];
-  }
-  let nx;
-  let ny;
-  let nz;
+  const ax = norm(d[0] + (rng() - 0.5) * 0.4, d[1] * 0.9 + droopBias, d[2] + (rng() - 0.5) * 0.4);
+  let n;
   if (rng() < 0.45) {
-    const yaw = (rng() - 0.5) * 1.4;
+    const yaw = (rng() - 0.5) * 1.3;
     const cy = Math.cos(yaw);
     const sy = Math.sin(yaw);
-    nx = outH[0] * cy - outH[2] * sy + (rng() - 0.5) * 0.5;
-    ny = 0.2 + rng() * 0.5;
-    nz = outH[0] * sy + outH[2] * cy + (rng() - 0.5) * 0.5;
+    n = norm(outH[0] * cy - outH[2] * sy + (rng() - 0.5) * 0.4, 0.25 + rng() * 0.45, outH[0] * sy + outH[2] * cy + (rng() - 0.5) * 0.4);
   } else {
     const a = rng() * TAU;
     const rr = Math.sqrt(rng());
-    nx = Math.cos(a) * rr;
-    ny = (rng() - 0.25) * 0.9;
-    nz = Math.sin(a) * rr;
+    n = norm(Math.cos(a) * rr, (rng() - 0.2) * 0.95, Math.sin(a) * rr);
   }
-  const ax = (rng() - 0.5) * 0.9 + d[0] * 0.3;
-  const ay = 0.7 + rng() * 0.5;
-  const az = (rng() - 0.5) * 0.9 + d[2] * 0.3;
-  B.cluster(x, y, z, nx, ny, nz, ax, ay, az, size, aspect, rng(), crownAO(crown, x, y, z), col, tree, kind);
+  const dot = n[0] * ax[0] + n[1] * ax[1] + n[2] * ax[2];
+  if (Math.abs(dot) > 0.85) {
+    const proj = norm(n[0] - ax[0] * dot, n[1] - ax[1] * dot, n[2] - ax[2] * dot);
+    n = proj;
+  }
+  const ao = instanceAO(crown, x, y, z, sunOcc);
+  B.cluster(x, y, z, n[0], n[1], n[2], ax[0], ax[1], ax[2], size, B.cardAspect, rng(), ao, colorFn(rng, sunOcc), tree, kind);
 }
 
-// 松针簇：D0 三张交叉卡（kind=2）模拟束状体积，D1/D2 用大叶簇卡
-function emitPineNeedles(B, rng, S, crown, site, level, sizeMul, hue, tree) {
-  const size = lerp(S.leaf.w[0], S.leaf.w[1], rng()) * sizeMul;
-  const ao = Math.min(1, crownAO(crown, site.x, site.y, site.z) + 0.05);
-  const col = leafColor(S, hue, rng, 12);
-  if (level === 0) {
-    const a = norm(site.d[0] * 0.5, 1, site.d[2] * 0.5);
-    let n1 = norm(-site.d[2], 0.25, site.d[0]);
-    if (Math.abs(n1[0] * a[0] + n1[1] * a[1] + n1[2] * a[2]) > 0.8) n1 = norm(1, 0.2, 0);
-    // 正交化基准后绕主轴转 60° 生成三张交叉面
-    const dot1 = n1[0] * a[0] + n1[1] * a[1] + n1[2] * a[2];
-    n1 = norm(n1[0] - a[0] * dot1, n1[1] - a[1] * dot1, n1[2] - a[2] * dot1);
-    const n2 = norm(a[1] * n1[2] - a[2] * n1[1], a[2] * n1[0] - a[0] * n1[2], a[0] * n1[1] - a[1] * n1[0]);
-    for (const deg of [0, 60, 120]) {
-      const rad = (deg * Math.PI) / 180;
-      const c = Math.cos(rad);
-      const s = Math.sin(rad);
-      const n = [n1[0] * c + n2[0] * s, n1[1] * c + n2[1] * s, n1[2] * c + n2[2] * s];
-      B.cluster(site.x, site.y, site.z, n[0], n[1], n[2], a[0], a[1], a[2], size, S.clusterAspect, rng(), ao, col, tree, 2);
-    }
-    return;
-  }
-  const kind = level === 2 ? 1 : 0;
-  emitCard(B, rng, S, crown, site, size, S.clusterAspect, kind, col, tree);
-}
-
-// 在一组叶簇锚点上铺 targetCount 张卡片：超出锚点数时在锚点周围错开半径放，避免共面重叠
-function emitCardsDense(B, rng, S, crown, sites, targetCount, size, aspect, kind, colorFn, tree) {
+function emitCardsDense(B, rng, crown, sites, targetCount, baseSize, kind, colorFn, tree, droopBias = 0.22) {
   const n = sites.length;
   if (!n) return;
   const count = Math.min(Math.max(1, Math.round(targetCount)), n * 4);
@@ -401,31 +494,54 @@ function emitCardsDense(B, rng, S, crown, sites, targetCount, size, aspect, kind
     const s = sites[(i * 7) % n];
     const layer = Math.floor(i / n);
     const ringA = rng() * TAU;
-    const ringR = layer === 0 ? 0.08 : 0.26 + layer * 0.16;
+    const ringR = layer === 0 ? 0.06 : 0.2 + layer * 0.12;
     const s2 = {
       x: s.x + Math.cos(ringA) * ringR,
-      y: s.y + (rng() - 0.5) * 0.35,
+      y: s.y + (rng() - 0.5) * 0.22,
       z: s.z + Math.sin(ringA) * ringR,
       d: s.d,
+      sunOcc: s.sunOcc,
     };
-    emitCard(B, rng, S, crown, s2, size * (0.88 + rng() * 0.28), aspect, kind, colorFn(rng), tree);
+    emitCard(B, rng, crown, s2, baseSize * (0.9 + rng() * 0.2), kind, colorFn, tree, droopBias);
   }
 }
 
-// 从候选锚点里确定性挑出 m 个用于放卡片
-function pickSites(rng, sites, m) {
-  const out = [];
+// 从候选锚点均匀抽样最多 maxCount 个（确定性，不重复抽取同一索引）
+function takeSubset(rng, sites, maxCount) {
   const n = sites.length;
-  if (n === 0 || m <= 0) return out;
-  const count = Math.min(n, m);
-  for (let i = 0; i < count; i++) {
-    const idx = Math.min(n - 1, Math.floor(((i + 0.5 + (rng() - 0.5) * 0.6) / count) * n));
+  if (n <= maxCount) return sites.slice();
+  const out = [];
+  for (let i = 0; i < maxCount; i++) {
+    const idx = Math.min(n - 1, Math.floor(((i + 0.15 + 0.7 * rng()) / maxCount) * n));
     out.push(sites[idx]);
   }
   return out;
 }
 
-function bamboo(B, rng, S, q, tier) {
+// 松 D0 针束：3 张交叉针束卡（kind=2）组成有体积的近景枝团，复用 clusterTexture
+function emitPineCrossCards(B, rng, site, size, colorFn, tree) {
+  const sunOcc = site.sunOcc ?? 0.7;
+  const a = norm(site.d[0] * 0.5, 1, site.d[2] * 0.5);
+  let n1 = norm(-site.d[2], 0.25, site.d[0]);
+  if (Math.abs(n1[0] * a[0] + n1[1] * a[1] + n1[2] * a[2]) > 0.8) n1 = norm(1, 0.2, 0);
+  const dot1 = n1[0] * a[0] + n1[1] * a[1] + n1[2] * a[2];
+  n1 = norm(n1[0] - a[0] * dot1, n1[1] - a[1] * dot1, n1[2] - a[2] * dot1);
+  const n2 = norm(a[1] * n1[2] - a[2] * n1[1], a[2] * n1[0] - a[0] * n1[2], a[0] * n1[1] - a[1] * n1[0]);
+  const col = colorFn(rng, sunOcc);
+  const ao = instanceAO(tree.crown, site.x, site.y, site.z, sunOcc);
+  for (const deg of [0, 60, 120]) {
+    const rad = deg * DEG_RAD;
+    const c = Math.cos(rad);
+    const s = Math.sin(rad);
+    const n = [n1[0] * c + n2[0] * s, n1[1] * c + n2[1] * s, n1[2] * c + n2[2] * s];
+    B.cluster(site.x, site.y, site.z, n[0], n[1], n[2], a[0], a[1], a[2], size * (0.9 + rng() * 0.2), B.cardAspect, rng(), ao, col, tree, 2);
+  }
+}
+const DEG_RAD = Math.PI / 180;
+
+// ---------------- 竹 ----------------
+
+function bamboo(B, rng, S, q, tier, sunL) {
   for (const p of scatter(rng, S)) {
     const d = Math.hypot(p.x, p.z);
     const k = lodOf(d) * q;
@@ -435,48 +551,65 @@ function bamboo(B, rng, S, q, tier) {
     const r = 0.035 + rng() * 0.03;
     const tree = { x: p.x, y, z: p.z, h: H };
     B.trees.push(tree);
-    const { pts } = trunkCurve(B, rng, tree, p, y, H, r, 0.004, 1.3);
+    const radialT = d < 16 ? 10 : d < 32 ? 6 : 5;
+    const nSegT = d < 16 ? 3 : 2;
+    const { pts, arcS } = trunkCurve(B, rng, tree, p, y, H, r, 0.004, 0.85, nSegT, radialT, 0.4, 1);
     const crown = { x: tree.x, y: y + H * 0.7, z: tree.z, r: 1.35 };
     tree.crown = crown;
     const hue = lerp(S.leaf.hue[0], S.leaf.hue[1], rng());
+    const colorFn = makeColorFn('bamboo', S, hue);
     const sites = [];
-    // 上部 60% 竹节生下垂侧枝；d>=32 只保留叶簇锚点不生成侧枝管体
-    const steps = Math.floor(H * 1.8);
-    for (let i = 0; i < steps; i++) {
-      const t = 0.4 + (0.59 * i) / steps + (rng() - 0.5) * 0.02;
-      const base = polyAt(pts, t);
+
+    // 侧枝精确从竹节基点长出（s = 0.55*k 与树皮纹理竹节高度一致）
+    const bases = bambooBranchBases(pts, arcS, y, H, 0.55);
+    for (const basePt of bases) {
       const nb = rng() < 0.55 ? 2 : 1;
       for (let j = 0; j < nb; j++) {
         const a = rng() * TAU;
         const dx = Math.cos(a);
         const dz = Math.sin(a);
-        const bl = (0.45 + rng() * 0.7) * (1 - (t - 0.4) * 0.5);
-        const c = [base[0] + dx * bl * 0.5, base[1] + bl * 0.22, base[2] + dz * bl * 0.5];
-        const end = [base[0] + dx * bl, base[1] + bl * 0.12 - bl * 0.3, base[2] + dz * bl];
-        if (d < 32) B.tubeBezier(base, c, end, 0.006, 0.002, tree, rng(), 0, 2, 4);
+        const bl = 0.48 + rng() * 0.68;
+        const base = [basePt.x, basePt.y, basePt.z];
+        const c = [base[0] + dx * bl * 0.5, base[1] + bl * 0.18, base[2] + dz * bl * 0.5];
+        const end = [base[0] + dx * bl, base[1] - bl * 0.08, base[2] + dz * bl];
+        const seedB = rng();
+        if (d < 22) B.tubeBezier(base, c, end, 0.0055, 0.0018, tree, seedB, 0, 2, d < 16 ? 4 : 3, 0);
+        const dirD = norm(dx, -0.3, dz);
         for (const s of [0.5, 1]) {
           const P = qpoint(base, c, end, s);
-          sites.push({ x: P[0], y: P[1], z: P[2], d: [dx, -0.3, dz], outer: s > 0.9 });
+          sites.push({ x: P[0], y: P[1], z: P[2], d: dirD, outer: s > 0.9 });
+        }
+        const hasFork = rng() < 0.6;
+        if (hasFork && d < 16) {
+          const m0 = qpoint(base, c, end, 0.6);
+          const a2 = a + (rng() - 0.5) * 1.2;
+          const e2 = [m0[0] + Math.cos(a2) * 0.32, m0[1] - 0.12, m0[2] + Math.sin(a2) * 0.32];
+          const cm = [(m0[0] + e2[0]) * 0.5, m0[1] + 0.04, (m0[2] + e2[2]) * 0.5];
+          B.tubeBezier(m0, cm, e2, 0.003, 0.001, tree, rng(), 0, 2, 3, 0);
+          sites.push({ x: e2[0], y: e2[1], z: e2[2], d: norm(Math.cos(a2), -0.4, Math.sin(a2)), outer: true });
         }
       }
     }
-    const wEff = ((S.leaf.w[0] + S.leaf.w[1]) / 2) * S.leaf.aspect * 0.55;
+    computeSiteSunOcc(sites, sunL, crown.r);
+
     if (level === 0) {
-      // 近景竹：枝梢外节放成簇弯曲单片叶，内侧节用叶簇卡维持成串的叶幕
-      const nLeaf = Math.max(1, Math.round(S.leavesPerCluster * Math.max(k, 0.6)));
-      for (const s of sites) {
-        if (s.outer) emitLeafCluster(B, rng, S, crown, tree, s, nLeaf, S.leafFlex, (r) => leafColor(S, hue, r, 12), 'bamboo');
-        else emitCard(B, rng, S, crown, s, wEff * 3.2, S.clusterAspect, 0, leafColor(S, hue, rng, 12), tree);
-      }
+      const nLeaf = Math.max(1, Math.round(S.leavesPerCluster * k));
+      const outerAll = sites.filter((s) => s.outer);
+      const outer = takeSubset(rng, outerAll, Math.max(2, Math.round(15 * Math.min(1.15, k))));
+      for (const s of outer) emitLeafCluster(B, rng, S, crown, tree, s, nLeaf, S.leafFlex, colorFn, 'bamboo');
+      emitCardsDense(B, rng, crown, sites, sites.length * 0.35 * k, B.cardBaseW * 0.85, 3, colorFn, tree, -0.12);
     } else {
-      const countMul = level === 2 ? 0.7 : 1;
-      const size = wEff * (level === 2 ? 4.8 : 3.6);
-      emitCardsDense(B, rng, S, crown, sites, 105 * k * countMul, size, S.clusterAspect, level === 2 ? 1 : 0, (r) => leafColor(S, hue, r, 12), tree);
+      const size = level === 1 ? B.cardBaseW : B.cardBaseW * 1.25;
+      const kind = level === 1 ? 0 : 1;
+      const countMul = level === 2 ? 0.65 : 1;
+      emitCardsDense(B, rng, crown, sites, 95 * k * countMul, size, kind, colorFn, tree, -0.12);
     }
   }
 }
 
-function pine(B, rng, S, q, tier) {
+// ---------------- 松 ----------------
+
+function pine(B, rng, S, q, tier, sunL) {
   for (const p of scatter(rng, S, HEROES)) {
     const d = Math.hypot(p.x, p.z);
     const k = lodOf(d) * q;
@@ -486,198 +619,247 @@ function pine(B, rng, S, q, tier) {
     const r = 0.17 + rng() * 0.17;
     const tree = { x: p.x, y, z: p.z, h: H };
     B.trees.push(tree);
-    const { top, pts } = trunkCurve(B, rng, tree, p, y, H, r, 0.03, 0.9);
-    tree.crown = { x: tree.x, y: y + H * 0.7, z: tree.z, r: 2.4 };
-    const crown = tree.crown;
+    const radialT = d < 16 ? 9 : d < 32 ? 6 : 5;
+    const nSegT = d < 16 ? 3 : 2;
+    const { top, pts } = trunkCurve(B, rng, tree, p, y, H, r, 0.03, 0.6, nSegT, radialT, 0.45, 1);
     const hue = lerp(S.leaf.hue[0], S.leaf.hue[1], rng());
+    const colorFn = makeColorFn('pine', S, hue);
     const sites = [];
-    const h0 = H * (0.36 + rng() * 0.12);
-    for (let hw = h0; hw < H * 0.97; hw += 0.7 + rng() * 0.35) {
+    let maxR = 1.2;
+
+    const h0 = H * (0.34 + rng() * 0.08);
+    for (let hw = h0; hw < H * 0.96; hw += 1.0 + rng() * 0.4) {
       const levelT = (hw - h0) / (H - h0);
       const base = polyAt(pts, hw / H);
       const nb = 3 + Math.floor(rng() * 3);
       const a0 = rng() * TAU;
       for (let i = 0; i < nb; i++) {
         const a = a0 + (i / nb) * TAU + (rng() - 0.5) * 0.5;
-        const L = (0.7 + 2.9 * Math.pow(1 - levelT, 0.8)) * (0.8 + rng() * 0.4);
+        const L = (0.8 + 3.1 * Math.pow(1 - levelT, 0.85)) * (0.75 + rng() * 0.5);
         const dx = Math.cos(a);
         const dz = Math.sin(a);
-        // 两段贝塞尔：先微垂后上扬
-        const droop = -0.28 + 0.5 * levelT;
+        const droop = -0.3 + 0.35 * levelT;
         const m = [base[0] + dx * L * 0.5, base[1] + droop * L * 0.55, base[2] + dz * L * 0.5];
-        const end = [base[0] + dx * L, base[1] + (droop + 0.22) * L, base[2] + dz * L];
-        const c1 = [base[0] + dx * L * 0.25, base[1] + droop * L * 0.3, base[2] + dz * L * 0.25];
-        const c2 = [base[0] + dx * L * 0.78, base[1] + droop * L * 0.6 + L * 0.05, base[2] + dz * L * 0.78];
-        const r0 = 0.028 + 0.035 * (1 - levelT);
-        B.tubeChain([[base, c1, m], [m, c2, end]], r0, r0 * 0.65, 0.01, tree, rng(), 0, 3, 5);
-        const nc = Math.max(2, Math.round((2 + L * 1.6) * (d < 32 ? 1 : 0.6)));
-        for (let j = 0; j < nc; j++) {
-          const s = 0.3 + (0.7 * j) / Math.max(1, nc - 1) + (rng() - 0.5) * 0.08;
-          const P = qpoint(base, c2, end, clamp(s, 0, 1));
-          sites.push({ x: P[0], y: P[1] + 0.08, z: P[2], d: [dx, droop + 0.2, dz] });
+        const end = [base[0] + dx * L, base[1] + (droop + 0.28) * L, base[2] + dz * L];
+        maxR = Math.max(maxR, Math.hypot(end[0] - tree.x, end[2] - tree.z));
+        const r0 = 0.026 + 0.03 * (1 - levelT);
+
+        if (d < 16) {
+          const c1 = [base[0] + dx * L * 0.25, base[1] + droop * L * 0.3, base[2] + dz * L * 0.25];
+          const c2 = [base[0] + dx * L * 0.78, base[1] + droop * L * 0.6 + L * 0.05, base[2] + dz * L * 0.78];
+          B.tubeChain([[base, c1, m], [m, c2, end]], r0, r0 * 0.65, 0.008, tree, rng(), 0, 3, 8);
+        } else {
+          const midC = [base[0] + dx * L * 0.5, base[1] + droop * L * 0.95 + L * 0.05, base[2] + dz * L * 0.5];
+          B.tubeBezier(base, midC, end, r0, 0.008, tree, rng(), 0, d < 28 ? 3 : 2, d < 28 ? 5 : 4);
+        }
+
+        // 二级短侧枝（d < 24）让针团呈云片状，而非沿主枝均匀串珠
+        if (d < 24) {
+          const ns = rng() < 0.5 ? 2 : 3;
+          const tsList = [0.45, 0.68, 0.88];
+          for (let j = 0; j < ns; j++) {
+            const ts = tsList[j];
+            const S0 = qpoint(base, m, end, ts);
+            const side = j % 2 === 0 ? 1 : -1;
+            const a2 = a + side * (0.7 + rng() * 0.45);
+            const L2 = 0.38 + rng() * 0.45;
+            const D2x = Math.cos(a2);
+            const D2z = Math.sin(a2);
+            const E2 = [S0[0] + D2x * L2, S0[1] - 0.06 * L2 + 0.18 * L2, S0[2] + D2z * L2];
+            const C2 = [S0[0] + D2x * L2 * 0.5, S0[1] - 0.05 * L2, S0[2] + D2z * L2 * 0.5];
+            B.tubeBezier(S0, C2, E2, 0.012, 0.004, tree, rng(), 0, 2, 3);
+            sites.push({ x: E2[0], y: E2[1] + 0.05, z: E2[2], d: norm(D2x, 0.25, D2z) });
+          }
+        }
+        // 主枝外半段补少量锚点（远树 sites 主体）
+        const outerPts = d < 24 ? [0.78] : [0.45, 0.72, 1.0];
+        for (const tt of outerPts) {
+          const P = qpoint(base, m, end, tt);
+          sites.push({ x: P[0], y: P[1] + 0.07, z: P[2], d: norm(dx, droop + 0.25, dz) });
         }
       }
     }
-    // 树顶额外的针叶簇
+    // 树顶针叶簇
     for (let j = 0; j < 7; j++) {
       const a = (j / 7) * TAU + rng() * 0.4;
-      const rr = 0.15 + rng() * 0.4;
-      sites.push({ x: top[0] + Math.cos(a) * rr, y: top[1] - 0.2 + rng() * 0.5, z: top[2] + Math.sin(a) * rr, d: [Math.cos(a) * 0.6, 0.8, Math.sin(a) * 0.6] });
+      const rr = 0.12 + rng() * 0.35;
+      sites.push({ x: top[0] + Math.cos(a) * rr, y: top[1] - 0.15 + rng() * 0.4, z: top[2] + Math.sin(a) * rr, d: [Math.cos(a) * 0.6, 0.8, Math.sin(a) * 0.6] });
     }
+    // 下部少量枯枝桩（真实感小细节，无叶锚点）
+    for (let j = 0; j < 2; j++) {
+      const hh = H * (0.18 + j * 0.07);
+      const base = polyAt(pts, hh / H);
+      const a = rng() * TAU;
+      const L = 0.45 + rng() * 0.45;
+      const end = [base[0] + Math.cos(a) * L, base[1] - L * 0.15, base[2] + Math.sin(a) * L];
+      const mc = [(base[0] + end[0]) * 0.5, base[1] - L * 0.08, (base[2] + end[2]) * 0.5];
+      B.tubeBezier(base, mc, end, 0.02, 0.006, tree, rng(), 0, 2, 3);
+    }
+
+    tree.crown = { x: (top[0] + tree.x) * 0.5, y: y + H * 0.72, z: (top[2] + tree.z) * 0.5, r: Math.max(1.8, maxR * 0.9) };
+    const crown = tree.crown;
+    computeSiteSunOcc(sites, sunL, crown.r);
+
     if (level === 0) {
-      for (const s of sites) emitPineNeedles(B, rng, S, crown, s, 0, 1, hue, tree);
+      for (const s of sites) emitPineCrossCards(B, rng, s, B.cardBaseW, colorFn, tree);
+      // 近景松也铺少量 kind=3 内层卡补齐冠层厚度（不占 D0 交叉卡预算）
+      emitCardsDense(B, rng, crown, sites, sites.length * 0.45 * k, B.cardBaseW * 0.85, 3, colorFn, tree, 0.15);
     } else {
-      const countMul = level === 2 ? 0.7 : 1;
-      const sizeMul = level === 2 ? 1.85 : 1.4;
-      emitCardsDense(B, rng, S, crown, sites, sites.length * k * countMul * 0.85, 0.725 * sizeMul, S.clusterAspect, level === 2 ? 1 : 0, (r) => leafColor(S, hue, r, 12), tree);
+      const size = level === 1 ? B.cardBaseW : B.cardBaseW * 1.25;
+      const kind = level === 1 ? 0 : 1;
+      const countMul = level === 2 ? 0.5 : 0.85;
+      emitCardsDense(B, rng, crown, sites, sites.length * k * countMul, size, kind, colorFn, tree, 0.15);
     }
   }
 }
 
-// 枫树与阔叶树共用：主干在 40–48% 高度分出上扬曲枝，二级小枝与细枝撑起叶簇
-function crownTree(B, rng, S, q, tier, p, o) {
+// ---------------- 枫 / 阔叶（螺旋错位主枝 + 通顶主干） ----------------
+
+function crownTree(B, rng, S, q, tier, p, o, speciesId, sunL) {
   const d = Math.hypot(p.x, p.z);
   const k = lodOf(d) * q;
   const level = tier === 'high' ? lodTier(d) : d < 32 ? 1 : 2;
   const y = groundY(p.x, p.z);
   const H = o.h[0] + rng() * (o.h[1] - o.h[0]);
   const r = o.r[0] + rng() * (o.r[1] - o.r[0]);
-  const forkH = H * (0.4 + rng() * 0.08);
-  const fx = p.x + (rng() - 0.5) * 0.6;
-  const fz = p.z + (rng() - 0.5) * 0.6;
   const tree = { x: p.x, y, z: p.z, h: H };
   B.trees.push(tree);
-  // 主干两段到分叉点
-  const a0 = [p.x, y - 0.5, p.z];
-  const F = [fx, y + forkH, fz];
-  const bendX = (rng() - 0.5) * 0.5;
-  const bendZ = (rng() - 0.5) * 0.5;
-  const mid = [lerp(a0[0], F[0], 0.5) + bendX, lerp(a0[1], F[1], 0.5), lerp(a0[2], F[2], 0.5) + bendZ];
-  const cA = [a0[0] - bendX, a0[1] + forkH * 0.25, a0[2] - bendZ];
-  const cB = [F[0] + bendX * 0.5, lerp(mid[1], F[1], 0.6), F[2] + bendZ * 0.5];
-  B.tubeChain([[a0, cA, mid], [mid, cB, F]], r, r * 0.82, r * 0.62, tree, rng(), 0.6, 4, 7);
 
-  const rx = o.rx[0] + rng() * (o.rx[1] - o.rx[0]);
-  const ry = (H - forkH) * 0.95;
-  const ccx = F[0];
-  const ccy = F[1] + ry * 0.45;
-  const ccz = F[2];
-  tree.crown = { x: ccx, y: ccy, z: ccz, r: rx };
-  const crown = tree.crown;
+  const nSegT = d < 16 ? 3 : 2;
+  const radialT = d < 16 ? 10 : d < 32 ? 6 : 5;
+  const { top, pts } = trunkCurve(B, rng, tree, p, y, H, r, r * 0.2, 0.6, nSegT, radialT, 0.6, 1);
+
   const hue = o.hue(rng);
-  const colorFn = (rr) => o.color(S, hue, rr);
-
-  const twigSites = [];
+  const colorFn = (rr, sunOcc) => o.color(S, hue, rr, sunOcc);
   const branchSites = [];
+  const twigSites = [];
   const nb = o.nb[0] + Math.floor(rng() * (o.nb[1] - o.nb[0] + 1));
   const az0 = rng() * TAU;
+  let maxHoriz = 1.5;
+
   for (let i = 0; i < nb; i++) {
-    const a = az0 + (i / nb) * TAU + (rng() - 0.5) * 0.55;
-    const el = lerp(o.el[0], o.el[1], rng());
-    const L = rx * lerp(o.len[0], o.len[1], rng());
+    // 黄金角螺旋错位沿主干着生（不共点放射）
+    const tAttach = 0.3 + 0.36 * ((i + 0.3 + rng() * 0.4) / nb);
+    const F = polyAt(pts, tAttach);
+    const fracH = clamp((tAttach - 0.3) / 0.36, 0, 1);
+    const a = az0 + i * 2.3999632297 + (rng() - 0.5) * 0.5;
+    const el = lerp(o.el[0], o.el[1], rng()) + fracH * 0.2;
+    const L = o.rx[0] * (1 + rng() * 0.32) * (1 - 0.35 * fracH) * lerp(o.len[0], o.len[1], rng());
     const dx = Math.cos(a) * Math.cos(el);
     const dy = Math.sin(el);
     const dz = Math.sin(a) * Math.cos(el);
     const E = [F[0] + dx * L, F[1] + dy * L, F[2] + dz * L];
-    const C = [F[0] + dx * L * 0.42, F[1] + dy * L * 0.3 + L * 0.08, F[2] + dz * L * 0.42];
-    B.tubeBezier(F, C, E, r * 0.44, r * 0.16, tree, rng(), 0, 4, 5);
-    for (const t of [0.35, 0.65, 0.88, 1]) {
-      const P = qpoint(F, C, E, t);
-      const D = qdir(F, C, E, t);
-      branchSites.push({ x: P[0], y: P[1], z: P[2], d: D, major: t === 1 });
-    }
-    for (let j = 0; j < 2; j++) {
-      const tSub = j === 0 ? 0.55 + rng() * 0.15 : 1;
+    const C = [F[0] + dx * L * 0.44, F[1] + dy * L * 0.3 + L * 0.08, F[2] + dz * L * 0.44];
+    maxHoriz = Math.max(maxHoriz, Math.hypot(E[0] - F[0], E[2] - F[2]));
+    B.tubeBezier(F, C, E, r * 0.4, r * 0.14, tree, rng(), 0, d < 32 ? 3 : 2, d < 16 ? 7 : d < 32 ? 5 : 4);
+
+    const tsSubs = [0.38, 0.64, 0.88];
+    for (let j = 0; j < tsSubs.length; j++) {
+      const tSub = tsSubs[j] + (rng() - 0.5) * 0.06;
       const S0 = qpoint(F, C, E, tSub);
-      const a2 = a + (rng() - 0.5) * 1.9;
-      const el2 = clamp(el + (rng() - 0.5) * 0.7 - o.droop * 0.3, -0.35, 1.4);
-      const L2 = L * (0.45 + rng() * 0.3);
+      const side = j % 2 === 0 ? 1 : -1;
+      const a2 = a + side * (0.65 + rng() * 0.55);
+      const el2 = clamp(el * 0.65 + (rng() - 0.5) * 0.4 - o.droop * 0.25, -0.3, 1.2);
+      const L2 = L * (0.36 + rng() * 0.2);
       const D2 = [Math.cos(a2) * Math.cos(el2), Math.sin(el2), Math.sin(a2) * Math.cos(el2)];
       const E2 = [S0[0] + D2[0] * L2, S0[1] + D2[1] * L2, S0[2] + D2[2] * L2];
-      const C2 = [S0[0] + D2[0] * L2 * 0.45, S0[1] + D2[1] * L2 * 0.5 + L2 * 0.1, S0[2] + D2[2] * L2 * 0.45];
-      B.tubeBezier(S0, C2, E2, r * 0.2, r * 0.07, tree, rng(), 0, 3, 5);
-      branchSites.push({ x: E2[0], y: E2[1], z: E2[2], d: qdir(S0, C2, E2, 1), major: false });
-      // 沿小枝中段的补充锚点
-      for (const t of [0.25, 0.5, 0.75]) {
-        const P = qpoint(S0, C2, E2, t);
-        branchSites.push({ x: P[0], y: P[1], z: P[2], d: qdir(S0, C2, E2, t), extra: true });
-      }
-      if (d < 32) {
-        for (const ts of [0.45, 0.85]) {
-          const T0 = qpoint(S0, C2, E2, ts);
-          const a3 = a2 + (rng() - 0.5) * 2.1;
-          const el3 = el2 + (rng() - 0.5) * 0.85 - o.droop * 0.2;
-          const L3 = L2 * (0.38 + rng() * 0.24);
-          const D3 = [Math.cos(a3) * Math.cos(el3), Math.sin(el3), Math.sin(a3) * Math.cos(el3)];
-          const E3 = [T0[0] + D3[0] * L3, T0[1] + D3[1] * L3, T0[2] + D3[2] * L3];
-          const C3 = [T0[0] + D3[0] * L3 * 0.5, T0[1] + D3[1] * L3 * 0.42 + L3 * 0.08, T0[2] + D3[2] * L3 * 0.5];
-          B.tubeBezier(T0, C3, E3, 0.024, 0.006, tree, rng(), 0, 2, 4);
-          const tsList = level === 0 ? [0.4, 0.75, 1] : [0.6, 1];
-          for (const tt of tsList) {
+      const C2 = [S0[0] + D2[0] * L2 * 0.45, S0[1] + D2[1] * L2 * 0.4 + L2 * 0.08, S0[2] + D2[2] * L2 * 0.45];
+      const drawSub = d < 26 || j < 2;
+      if (drawSub) B.tubeBezier(S0, C2, E2, r * 0.16, r * 0.06, tree, rng(), 0, 2, d < 16 ? 6 : 4);
+
+      // 二级小枝末端与中段锚点（内层叶簇卡来源）
+      branchSites.push({ x: E2[0], y: E2[1], z: E2[2], d: D2, outer: true });
+      branchSites.push({ x: qpoint(S0, C2, E2, 0.5)[0], y: qpoint(S0, C2, E2, 0.5)[1], z: qpoint(S0, C2, E2, 0.5)[2], d: D2, outer: false });
+
+      // 三级细枝：每条二级小枝共 2–3 条（不是每个 t 点 2–4 条）
+      const nTwigs = rng() < 0.5 ? 2 : 3;
+      const twigTs = nTwigs === 3 ? [0.38, 0.64, 0.88] : [0.4, 0.86];
+      for (let ti = 0; ti < twigTs.length; ti++) {
+        const T0 = qpoint(S0, C2, E2, twigTs[ti]);
+        const a3 = a2 + (ti % 2 === 0 ? 1 : -1) * (0.6 + rng() * 0.65);
+        const el3 = el2 + (rng() - 0.5) * 0.55 - o.droop * 0.25;
+        const L3 = L2 * (0.36 + rng() * 0.22);
+        const D3 = norm(Math.cos(a3) * Math.cos(el3), Math.sin(el3), Math.sin(a3) * Math.cos(el3));
+        const E3 = [T0[0] + D3[0] * L3, T0[1] + D3[1] * L3, T0[2] + D3[2] * L3];
+        const C3 = [T0[0] + D3[0] * L3 * 0.5, T0[1] + D3[1] * L3 * 0.45 + L3 * 0.05, T0[2] + D3[2] * L3 * 0.5];
+        if (d < 22) B.tubeBezier(T0, C3, E3, 0.014, 0.004, tree, rng(), 0, 2, 3);
+        if (d < 16) {
+          for (const tt of [0.55, 1]) {
             const P = qpoint(T0, C3, E3, tt);
-            twigSites.push({ x: P[0], y: P[1], z: P[2], d: qdir(T0, C3, E3, tt) });
+            twigSites.push({ x: P[0], y: P[1], z: P[2], d: D3, outer: true });
           }
+        } else {
+          twigSites.push({ x: E3[0], y: E3[1], z: E3[2], d: D3, outer: true });
         }
       }
     }
   }
-  // 叶簇锚点：细枝/小枝梢为主，另加枝上节点与约 25% 沿小枝中段的补充簇
-  let sites;
-  if (d < 32) {
-    sites = twigSites.concat(branchSites.filter((s) => s.major || !s.extra || rng() < 0.4));
-  } else {
-    sites = branchSites;
-  }
 
-  const wMean = (S.leaf.w[0] + S.leaf.w[1]) / 2;
+  tree.crown = { x: top[0] * 0.5 + p.x * 0.5, y: y + H * 0.7, z: top[2] * 0.5 + p.z * 0.5, r: Math.max(o.rx[0], maxHoriz * 0.9) };
+  const crown = tree.crown;
+
+  // 合并候选锚点并统一计算一次受晒自遮蔽
+  const allSites = branchSites.concat(twigSites);
+  computeSiteSunOcc(allSites, sunL, crown.r);
+
   if (level === 0) {
+    const outerPool = allSites.filter((s) => s.outer);
+    const outerSelected = takeSubset(rng, outerPool, o.outerCap);
     const nLeaf = Math.max(1, Math.round(S.leavesPerCluster * k));
-    for (const s of sites) emitLeafCluster(B, rng, S, crown, tree, s, nLeaf, S.leafFlex, colorFn, o.style);
-    // 树冠内层铺 D1 叶簇卡形成浓密体积，外层细枝梢保留弯曲单片叶
-    emitCardsDense(B, rng, S, crown, sites, o.cardBudget * 0.85 * Math.min(1.2, k), wMean * 4.6, S.clusterAspect, 0, colorFn, tree);
+    for (const s of outerSelected) emitLeafCluster(B, rng, S, crown, tree, s, nLeaf, S.leafFlex, colorFn, o.style);
+    emitCardsDense(B, rng, crown, allSites, o.cardBudget * k * 0.9, B.cardBaseW * 0.85, 3, colorFn, tree, o.droopBias);
+  } else if (level === 1) {
+    emitCardsDense(B, rng, crown, allSites, o.cardBudget * k, B.cardBaseW, 0, colorFn, tree, o.droopBias);
   } else {
-    const countMul = level === 2 ? 0.7 : 1;
-    const size = wMean * (level === 2 ? 5.5 : 4.2);
-    emitCardsDense(B, rng, S, crown, sites, o.cardBudget * k * countMul, size, S.clusterAspect, level === 2 ? 1 : 0, colorFn, tree);
+    emitCardsDense(B, rng, crown, allSites, o.cardBudget * k * o.d2CountMul, B.cardBaseW * 1.25, 1, colorFn, tree, o.droopBias);
   }
 }
 
-const MAPLE_HUES = [8, 18, 28, 40];
-function maple(B, rng, S, q, tier) {
+function maple(B, rng, S, q, tier, sunL) {
+  const mapleColor = makeColorFn('maple', S, 0);
   const o = {
     h: [8.5, 13.5],
-    r: [0.2, 0.38],
-    rx: [2.7, 4.3],
-    nb: [3, 5],
+    r: [0.2, 0.36],
+    rx: [2.7, 4.1],
+    nb: [5, 7],
     el: [0.5, 1.05],
-    len: [0.8, 1.15],
-    droop: 0.25,
-    cardBudget: 250,
+    len: [0.85, 1.12],
+    droop: 0.2,
+    cardBudget: 270,
+    d2CountMul: 0.6,
+    outerCap: 100,
+    droopBias: 0.22,
     style: 'maple',
-    hue: (r) => MAPLE_HUES[Math.floor(r() * MAPLE_HUES.length)] + r() * 8,
-    color: (sp, h, r) => (r() < 0.07 ? hslToLinear(62 + r() * 14, 0.6, 0.44) : leafColor(sp, h, r, 16)),
+    hue: () => 0,
+    color: (sp, h, r, sunOcc) => mapleColor(r, sunOcc),
   };
-  for (const p of scatter(rng, S, HEROES)) crownTree(B, rng, S, q, tier, p, o);
+  for (const p of scatter(rng, S, HEROES)) crownTree(B, rng, S, q, tier, p, o, 'maple', sunL);
 }
 
-function broadleaf(B, rng, S, q, tier) {
+function broadleaf(B, rng, S, q, tier, sunL) {
+  const broadColor = makeColorFn('broadleaf', S, 0);
   const o = {
     h: [10, 16],
-    r: [0.26, 0.48],
-    rx: [3.6, 5.6],
-    nb: [4, 6],
+    r: [0.26, 0.46],
+    rx: [3.5, 5.4],
+    nb: [6, 8],
     el: [0.28, 0.85],
     len: [0.85, 1.2],
-    droop: 0.45,
-    cardBudget: 230,
+    droop: 0.42,
+    cardBudget: 250,
+    d2CountMul: 0.6,
+    outerCap: 95,
+    droopBias: 0.1,
     style: 'broadleaf',
     hue: (r) => lerp(S.leaf.hue[0], S.leaf.hue[1], r()),
-    color: (sp, h, r) => leafColor(sp, h, r, 18),
+    color: (sp, h, r, sunOcc) => broadColor(r, sunOcc),
   };
-  for (const p of scatter(rng, S, HEROES)) crownTree(B, rng, S, q, tier, p, o);
+  for (const p of scatter(rng, S, HEROES)) crownTree(B, rng, S, q, tier, p, o, 'broadleaf', sunL);
 }
 
-function birch(B, rng, S, q, tier) {
+// ---------------- 桦 ----------------
+
+function birch(B, rng, S, q, tier, sunL) {
   for (const p of scatter(rng, S, HEROES)) {
     const d = Math.hypot(p.x, p.z);
     const k = lodOf(d) * q;
@@ -687,51 +869,104 @@ function birch(B, rng, S, q, tier) {
     const r = 0.09 + rng() * 0.08;
     const tree = { x: p.x, y, z: p.z, h: H };
     B.trees.push(tree);
-    const { pts } = trunkCurve(B, rng, tree, p, y, H, r, 0.02, 1.2);
-    const crown = { x: p.x, y: y + H * 0.66, z: p.z, r: 1.9 };
+    const radialT = d < 16 ? 8 : d < 32 ? 6 : 5;
+    const nSegT = d < 16 ? 3 : 2;
+    const { pts } = trunkCurve(B, rng, tree, p, y, H, r, 0.018, 1.05, nSegT, radialT, 0.5, 1);
+
+    // 约 30% 近中景白桦带一根低位伴生干（多干丛生感）
+    const addCompanion = rng() < 0.3;
+    if (addCompanion && d < 24) {
+      const p2 = { x: p.x + (rng() < 0.5 ? 0.32 : -0.32), z: p.z + (rng() - 0.5) * 0.4 };
+      const y2 = groundY(p2.x, p2.z);
+      trunkCurve(B, rng, tree, p2, y2, H * (0.72 + rng() * 0.1), r * 0.62, 0.014, 1.5, 2, d < 16 ? 6 : 5, 0.4, 1);
+    }
+
+    const crown = { x: tree.x, y: y + H * 0.68, z: tree.z, r: 2.1 };
     tree.crown = crown;
-    const hue = lerp(56, 80, rng());
-    const sites = [];
+    const hue = lerp(56, 78, rng());
+    const colorFn = makeColorFn('birch', S, hue);
+    const outerPool = [];
+    const innerSites = [];
     const nb = 12 + Math.floor(rng() * 5);
     for (let i = 0; i < nb; i++) {
-      const t = 0.32 + 0.64 * ((i + rng()) / nb);
+      const t = 0.3 + 0.64 * ((i + 0.3 + rng() * 0.4) / nb);
       const base = polyAt(pts, t);
-      const a = rng() * TAU;
-      const L = (1.7 + rng() * 1.6) * (1 - 0.5 * t);
+      const a = (i * 2.3999632297) + (rng() - 0.5) * 0.6;
+      const L = (1.6 + rng() * 1.5) * (1 - 0.42 * t);
       const dx = Math.cos(a);
       const dz = Math.sin(a);
-      // 拱形下垂枝：中点上扬、末端下垂
-      const c = [base[0] + dx * L * 0.55, base[1] + L * 0.5, base[2] + dz * L * 0.55];
-      const end = [base[0] + dx * L, base[1] + L * 0.12, base[2] + dz * L];
-      B.tubeBezier(base, c, end, 0.032, 0.006, tree, rng(), 0, 4, 4);
-      const nSub = level === 0 ? 6 : 5;
-      for (let j = 0; j < nSub; j++) {
-        const s = 0.22 + (0.78 * (j + rng() * 0.5)) / nSub;
-        const P = qpoint(base, c, end, clamp(s, 0, 1));
-        const D = qdir(base, c, end, clamp(s, 0, 1));
-        sites.push({ x: P[0], y: P[1], z: P[2], d: D });
+      const c = [base[0] + dx * L * 0.55, base[1] + L * 0.42, base[2] + dz * L * 0.55];
+      const end = [base[0] + dx * L, base[1] + L * 0.06, base[2] + dz * L];
+      B.tubeBezier(base, c, end, 0.028, 0.005, tree, rng(), 0, 3, d < 16 ? 6 : 4);
+
+      // 每条一级枝挂 3 条下垂细枝，细枝上布互生下垂锚点
+      for (const ts of [0.42, 0.68, 0.92]) {
+        const P0 = qpoint(base, c, end, ts);
+        const dl = 0.42 + rng() * 0.42;
+        const pendDir = norm(dx * 0.35, -0.92, dz * 0.35);
+        const E3 = [P0[0] + dx * dl * 0.35, P0[1] - dl * 0.92, P0[2] + dz * dl * 0.35];
+        const C3 = [P0[0] + dx * dl * 0.2, P0[1] - dl * 0.35, P0[2] + dz * dl * 0.2];
+        if (d < 20) B.tubeBezier(P0, C3, E3, 0.006, 0.002, tree, rng(), 0, 2, 3);
+        const midP = qpoint(P0, C3, E3, 0.45);
+        innerSites.push({ x: midP[0], y: midP[1], z: midP[2], d: pendDir, outer: false });
+        outerPool.push({ x: E3[0], y: E3[1], z: E3[2], d: pendDir, outer: true });
       }
     }
-    const wMean = (S.leaf.w[0] + S.leaf.w[1]) / 2;
+    const allSites = innerSites.concat(outerPool);
+    computeSiteSunOcc(allSites, sunL, crown.r);
+
     if (level === 0) {
+      const outerSel = takeSubset(rng, outerPool, 80);
       const nLeaf = Math.max(1, Math.round(S.leavesPerCluster * k));
-      for (const s of sites) emitLeafCluster(B, rng, S, crown, tree, s, nLeaf, S.leafFlex, (r) => leafColor(S, hue, r, 14), 'birch');
-      emitCardsDense(B, rng, S, crown, sites, sites.length * 0.5, wMean * 4.4, S.clusterAspect, 0, (r) => leafColor(S, hue, r, 14), tree);
+      for (const s of outerSel) emitLeafCluster(B, rng, S, crown, tree, s, nLeaf, S.leafFlex, colorFn, 'birch');
+      emitCardsDense(B, rng, crown, allSites, allSites.length * 0.5 * k, B.cardBaseW * 0.85, 3, colorFn, tree, -0.12);
     } else {
+      const size = level === 1 ? B.cardBaseW : B.cardBaseW * 1.25;
+      const kind = level === 1 ? 0 : 1;
       const countMul = level === 2 ? 0.7 : 1;
-      const size = wMean * (level === 2 ? 5.6 : 4.4);
-      emitCardsDense(B, rng, S, crown, sites, 110 * k * countMul, size, S.clusterAspect, level === 2 ? 1 : 0, (r) => leafColor(S, hue, r, 14), tree);
+      emitCardsDense(B, rng, crown, allSites, allSites.length * 0.62 * k * countMul, size, kind, colorFn, tree, -0.12);
     }
   }
 }
 
 const BUILDERS = { bamboo, pine, maple, birch, broadleaf };
 
-// 地上的落叶：平躺在地面，不随风动
 const LITTER_TREE = { x: 0, y: 0, z: 0, h: 1000 };
 
-function litter(B, rng, S, q, water) {
+/** 生成一片森林。sunDir 可选（默认 [-0.4,0.7,-0.55]），用于冠层自遮蔽与树下落叶遮阴烘焙。 */
+export function buildForest(speciesId, q = 1, water = false, tier = 'high', sunDir = null) {
+  const S = SPECIES[speciesId];
+  const sunL = parseSunDir(sunDir);
+  const rng = mulberry32(hashString(speciesId) + 11);
+  const B = new Builder(speciesId);
+  BUILDERS[speciesId](B, rng, S, q, tier, sunL);
+  litter(B, rng, S, q, water, sunL);
+  return B.finish();
+}
+
+// 地上的落叶：平躺在地面（flex=0），CPU 预烘树冠投影遮阴让树下落叶融进树影
+function litter(B, rng, S, q, water, sunL) {
   const n = Math.floor(5200 * S.litter * q);
+  const [sx, sy, sz] = sunL;
+  const hasSun = sy > 0.05;
+
+  // 预计算每棵树的地面投影圆心，用 8m 网格桶加速查询
+  const cell = 8;
+  const buckets = new Map();
+  if (hasSun) {
+    for (const t of B.trees) {
+      if (!t.crown) continue;
+      const c = t.crown;
+      const dy = Math.max(0.5, c.y - groundY(c.x, c.z));
+      const cpx = c.x - (sx * dy) / sy;
+      const cpz = c.z - (sz * dy) / sy;
+      const cr = Math.max(0.3, c.r * 0.92);
+      const k = Math.floor(cpx / cell) + ',' + Math.floor(cpz / cell);
+      if (!buckets.has(k)) buckets.set(k, []);
+      buckets.get(k).push({ cpx, cpz, cr });
+    }
+  }
+
   for (let i = 0; i < n; i++) {
     const r = 24 * Math.pow(rng(), 0.75);
     const a = rng() * TAU;
@@ -739,23 +974,38 @@ function litter(B, rng, S, q, water) {
     const z = Math.sin(a) * r;
     if (water && Math.abs(x - creekX(z)) < 2.4) continue;
     const y = groundY(x, z) + 0.025 + rng() * 0.03;
+
+    let shade01 = 0.85;
+    if (hasSun) {
+      const gx = Math.floor(x / cell);
+      const gz = Math.floor(z / cell);
+      let maxOcc = 0;
+      for (let dx = -1; dx <= 1; dx++) {
+        for (let dz = -1; dz <= 1; dz++) {
+          const arr = buckets.get(gx + dx + ',' + (gz + dz));
+          if (!arr) continue;
+          for (const b of arr) {
+            const d = Math.hypot(x - b.cpx, z - b.cpz) / b.cr;
+            if (d < 1.05) {
+              const occ = (1 - smooth01((d - 0.55) / 0.5)) * 0.8;
+              if (occ > maxOcc) maxOcc = occ;
+            }
+          }
+        }
+      }
+      shade01 = 1 - maxOcc;
+    }
+
     const yaw = rng() * TAU;
     const tilt = (rng() - 0.5) * 0.5;
-    const col = hslToLinear(
+    const rawCol = hslToLinear(
       lerp(S.litterHue[0], S.litterHue[1], rng()),
       (S.litterS ?? 0.6) * (0.75 + rng() * 0.5),
       lerp(S.litterL ? S.litterL[0] : 0.26, S.litterL ? S.litterL[1] : 0.46, rng()),
     );
-    B.litterLeaf(x, y, z, Math.cos(yaw) * tilt, 1, Math.sin(yaw) * tilt, -Math.sin(yaw), (rng() - 0.5) * 0.2, Math.cos(yaw), lerp(S.leaf.w[0], S.leaf.w[1], rng()), rng(), 0.6, 0, col, LITTER_TREE);
+    const cs = lerp(0.58, 1.0, shade01);
+    const col = [rawCol[0] * cs, rawCol[1] * cs, rawCol[2] * cs];
+    const ao = lerp(0.4, 0.88, shade01);
+    B.litterLeaf(x, y, z, Math.cos(yaw) * tilt, 1, Math.sin(yaw) * tilt, -Math.sin(yaw), (rng() - 0.5) * 0.2, Math.cos(yaw), lerp(S.leaf.w[0], S.leaf.w[1], rng()), rng(), ao, 0, col, LITTER_TREE);
   }
-}
-
-/** 生成一片森林。q 为细节系数（画质档位），tier 决定叶片 LOD 与细枝级别。 */
-export function buildForest(speciesId, q = 1, water = false, tier = 'high') {
-  const S = SPECIES[speciesId];
-  const rng = mulberry32(hashString(speciesId) + 11);
-  const B = new Builder();
-  BUILDERS[speciesId](B, rng, S, q, tier);
-  litter(B, rng, S, q, water);
-  return B.finish();
 }
