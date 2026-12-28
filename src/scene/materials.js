@@ -458,7 +458,8 @@ void main() {
   float rs = max(dot(R, uSunDir), 0.0);
   float rs2 = rs * rs;
   float rs16 = rs2 * rs2 * rs2 * rs2 * rs2 * rs2 * rs2 * rs2;
-  col += uSunColor * rs16 * rs16 * 2.4 * sunShadow(vWorld);
+  float glint = rs16 * rs16 * rs16 * rs16;
+  col += uSunColor * glint * 1.05 * sunShadow(vWorld);
   if (uRain > 0.01) {
     float rp = (ripple(p * 2.2, t) + ripple(p * 3.7 + 5.1, t * 1.2)) * uRain;
     col += uSkyColor * rp * 0.5;
