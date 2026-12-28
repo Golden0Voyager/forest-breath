@@ -262,3 +262,9 @@ export function barkTileHeight(species) {
 export function barkFieldData(species, size = 1024) {
   return packField(species, size, true);
 }
+
+/** 侧枝树皮高度场：竹去掉竹节环（嫩绿平滑纤维），其余树种复用主树皮数据。 */
+export function barkTwigFieldData(species, size = 1024) {
+  if (species !== 'bamboo') return barkFieldData(species, size);
+  return packField(species, size, false);
+}
