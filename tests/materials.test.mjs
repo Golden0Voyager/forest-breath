@@ -101,6 +101,14 @@ test('阴影组合规则与主/影同源形变函数契约', () => {
   assert.ok(m.shadowCluster.uniforms.uGust === sh.uGust, '阴影材质与主材质须共享 uGust 引用');
 });
 
+test('所有使用 aColor 的顶点着色器都声明了 attribute vec3 aColor（防 GLSL 编译失败）', () => {
+  for (const [name, mat] of [['leaf', m.leaf], ['cluster', m.cluster], ['falling', m.falling]]) {
+    assert.ok(mat.vertexShader.includes('attribute vec3 aColor;'), `${name} 顶点着色器缺少 attribute vec3 aColor;`);
+    assert.ok(mat.vertexShader.includes('vColor = aColor'), `${name} 应给 vColor 赋 aColor`);
+  }
+  for (const k of ['grass']) assert.ok(m[k].vertexShader.includes('attribute vec3 aColor;'));
+});
+
 test('树皮、地面细节与叶法线强度 uniform 齐全', () => {
   for (const u of ['uBarkTex', 'uBarkTwigTex', 'uBarkTileW', 'uBarkTileH', 'uBarkNormalStr', 'uMossColor', 'uBarkType', 'uBarkA', 'uBarkB', 'uBarkC', 'uWet']) {
     assert.ok(u in m.trunk.uniforms, `trunk 缺 uniform ${u}`);
