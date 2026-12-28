@@ -997,21 +997,44 @@ export class World {
     }
 
     this._measure(dt);
+    this._renderFrameSafe();
+  }
+
+  // 安全渲染一帧：composer 中途抛错时先恢复 renderTarget/autoClear/清屏再做直渲兜底，绝不让异常 renderer 状态残留或向外抛出
+  _renderFrameSafe() {
+    const r = this.renderer;
+    let fellBack = false;
     if (this.q.bloom && this.composer && this.composerBundle) {
-      this.composerBundle.compositePass.uniforms.uExposure.value = this.renderer.toneMappingExposure;
-      this.composerBundle.compositePass.uniforms.uBloomStrength.value = this.sceneCfg ? this.sceneCfg.visual.bloom : 0.3;
+      const cu = this.composerBundle.compositePass?.uniforms;
+      if (cu) {
+        cu.uExposure.value = r.toneMappingExposure;
+        cu.uBloomStrength.value = this.sceneCfg ? this.sceneCfg.visual.bloom : 0.3;
+      }
       try {
         this.composer.render();
+        return;
       } catch {
         const bundle = this.composerBundle;
         this.composer = null;
         this.composerBundle = null;
-        disposeForestComposer(bundle);
         this.q.bloom = false;
-        this.renderer.render(this.scene, this.camera);
+        disposeForestComposer(bundle);
+        fellBack = true;
       }
-    } else {
-      this.renderer.render(this.scene, this.camera);
+    }
+    try {
+      r.setRenderTarget(null);
+      r.autoClear = true;
+      if (fellBack) r.clear(true, true, false);
+      r.render(this.scene, this.camera);
+    } catch {
+      // 兜底直渲也失败时同样把目标与清屏状态复位并吞掉异常，保证主循环 RAF 继续存活
+      try {
+        r.setRenderTarget(null);
+        r.autoClear = true;
+      } catch {
+        /* 渲染器上下文严重异常时不再向外抛错 */
+      }
     }
   }
 
