@@ -326,21 +326,29 @@ function buildMapleSpray(rng) {
     }
   }
   const laterals = [
-    { from: [-0.05, -0.1 * aspect], to: [-0.28, 0.14 * aspect] },
-    { from: [0.0, 0.08 * aspect], to: [0.27, 0.3 * aspect] },
+    { from: [-0.05, -0.14 * aspect], to: [-0.33, 0.12 * aspect] },
+    { from: [-0.03, 0.0], to: [0.34, 0.22 * aspect] },
+    { from: [0.0, 0.14 * aspect], to: [-0.24, 0.32 * aspect] },
   ];
   for (const L of laterals) {
     twigs.push({ x0: L.from[0], y0: L.from[1], x1: L.to[0], y1: L.to[1], w: 0.007 });
     const sideOut = L.to[0] < L.from[0] ? -1 : 1;
-    for (const t of [0.45, 0.88]) {
-      const px = L.from[0] + (L.to[0] - L.from[0]) * t;
-      const py = L.from[1] + (L.to[1] - L.from[1]) * t;
+    for (const tt of [0.42, 0.82]) {
+      const px = L.from[0] + (L.to[0] - L.from[0]) * tt;
+      const py = L.from[1] + (L.to[1] - L.from[1]) * tt;
       for (const sgn of [-1, 1]) {
-        const rot = sideOut * (0.35 + rng() * 0.55) + sgn * 0.62;
+        const rot = sideOut * (0.3 + rng() * 0.5) + sgn * 0.66;
         const len = 0.18;
         leaves.push(makeLeaf(px + Math.sin(rot) * len * 0.42, py + Math.cos(rot) * len * 0.42, rot, span(), br(), rng, rng(), aspect));
       }
     }
+  }
+  // 当前主枝 10 + 侧枝 12 = 22，再补顶部 2 对（4 片）凑 26 片
+  const topNode = nodeAt(2, 0.92);
+  for (const side of [-1, 1]) {
+    const rot = side * (0.5 + rng() * 0.25);
+    leaves.push(makeLeaf(topNode[0] + Math.sin(rot) * 0.06, topNode[1] + Math.cos(rot) * 0.06, rot, span(), br(), rng, rng(), aspect));
+    leaves.push(makeLeaf(topNode[0] + Math.sin(rot) * 0.09, topNode[1] + Math.cos(rot) * 0.09 + 0.04, rot * 1.15, span(), br(), rng, rng(), aspect));
   }
   return finalizeCluster('maple', twigs, leaves, rng);
 }
@@ -357,23 +365,24 @@ function buildBirchSpray(rng) {
   // 1 条拱形主枝 + 4 条下垂细枝；小叶互生交替排列
   twigs.push({ x0: -0.06, y0: 0.42 * aspect, x1: 0.04, y1: 0.36 * aspect, w: 0.008 });
   const branchlets = [
-    { x0: -0.22, y0: 0.22 * aspect, x1: -0.3, y1: -0.24 * aspect, n: 5 },
-    { x0: -0.08, y0: 0.26 * aspect, x1: -0.1, y1: -0.34 * aspect, n: 6 },
-    { x0: 0.06, y0: 0.26 * aspect, x1: 0.08, y1: -0.34 * aspect, n: 6 },
-    { x0: 0.2, y0: 0.2 * aspect, x1: 0.28, y1: -0.22 * aspect, n: 5 },
-    { x0: 0.0, y0: 0.36 * aspect, x1: 0.02, y1: -0.12 * aspect, n: 6 },
+    { x0: -0.28, y0: 0.22 * aspect, x1: -0.34, y1: -0.2 * aspect, n: 6 },
+    { x0: -0.16, y0: 0.28 * aspect, x1: -0.18, y1: -0.28 * aspect, n: 6 },
+    { x0: -0.02, y0: 0.32 * aspect, x1: -0.03, y1: -0.3 * aspect, n: 6 },
+    { x0: 0.12, y0: 0.3 * aspect, x1: 0.14, y1: -0.28 * aspect, n: 6 },
+    { x0: 0.26, y0: 0.22 * aspect, x1: 0.33, y1: -0.2 * aspect, n: 6 },
+    { x0: 0.03, y0: 0.38 * aspect, x1: 0.05, y1: -0.12 * aspect, n: 6 },
   ];
   for (const B of branchlets) {
     twigs.push({ x0: B.x0, y0: B.y0, x1: B.x1, y1: B.y1, w: 0.0055 });
     for (let j = 0; j < B.n; j++) {
-      const t = 0.2 + (0.76 * j) / Math.max(1, B.n - 1);
+      const t = 0.16 + (0.8 * j) / Math.max(1, B.n - 1);
       const px = B.x0 + (B.x1 - B.x0) * t;
       const py = B.y0 + (B.y1 - B.y0) * t;
       const side = j % 2 === 0 ? 1 : -1;
-      const phi = 0.3 + rng() * 0.55; // 与竖直向下方向的偏角
+      const phi = 0.25 + rng() * 0.5;
       const rot = side > 0 ? Math.PI - phi : Math.PI + phi;
-      const off = 0.032;
-      const cx = px + Math.sin(rot) * off + side * 0.012;
+      const off = 0.036;
+      const cx = px + Math.sin(rot) * off + side * 0.016;
       const cy = py + Math.cos(rot) * off;
       leaves.push(makeLeaf(cx, cy, rot, span(), br(), rng, rng(), aspect));
     }
@@ -390,22 +399,23 @@ function buildBambooSpray(rng) {
   const span = () => s0 + rng() * (s1 - s0);
   const br = () => b0 + rng() * (b1 - b0);
 
-  // 3 条枝梢，每条枝梢顶端一侧扇形下垂 9 片披针叶（3×9=27 片）
-  const origins = [[-0.05, 0.32 * aspect], [0.0, 0.36 * aspect], [0.05, 0.3 * aspect]];
-  const tips = [[-0.28, 0.06 * aspect], [0.0, 0.02 * aspect], [0.28, 0.08 * aspect]];
-  for (let b = 0; b < 3; b++) {
+  // 4 条枝梢，每条枝梢一侧扇形下垂 9 片披针叶（4×9=36 片）形成丰满竹枝喷雾
+  const origins = [[-0.07, 0.32 * aspect], [-0.02, 0.36 * aspect], [0.03, 0.34 * aspect], [0.08, 0.3 * aspect]];
+  const tips = [[-0.34, 0.04 * aspect], [-0.11, -0.02 * aspect], [0.12, -0.02 * aspect], [0.34, 0.06 * aspect]];
+  for (let b = 0; b < 4; b++) {
     const [ox, oy] = origins[b];
     const [tx, ty] = tips[b];
-    twigs.push({ x0: ox, y0: oy, x1: (ox + tx) * 0.5, y1: (oy + ty) * 0.5 + 0.06 * aspect, w: 0.005 });
-    twigs.push({ x0: (ox + tx) * 0.5, y0: (oy + ty) * 0.5 + 0.06 * aspect, x1: tx, y1: ty, w: 0.004 });
+    const mx = (ox + tx) * 0.5;
+    const my = (oy + ty) * 0.5 + 0.06 * aspect;
+    twigs.push({ x0: ox, y0: oy, x1: mx, y1: my, w: 0.005 });
+    twigs.push({ x0: mx, y0: my, x1: tx, y1: ty, w: 0.004 });
     for (let i = 0; i < 9; i++) {
-      const t = 0.25 + (0.75 * i) / 8;
+      const t = 0.2 + (0.8 * i) / 8;
       const px = ox + (tx - ox) * t;
       const py = (oy + (ty - oy) * t) + Math.sin(t * Math.PI) * 0.04 * aspect;
-      // rot = π + a：叶尖方向 (-sin a, -cos a)，向下并左右扇形展开
-      const a = ((i / 8) - 0.5) * 2.0 + (b - 1) * 0.18 + (rng() - 0.5) * 0.22;
+      const a = ((i / 8) - 0.5) * 2.1 + (b - 1.5) * 0.16 + (rng() - 0.5) * 0.2;
       const rot = Math.PI + a;
-      leaves.push(makeLeaf(px, py - 0.03, rot, span(), br(), rng, rng(), aspect));
+      leaves.push(makeLeaf(px, py - 0.02, rot, span(), br(), rng, rng(), aspect));
     }
   }
   return finalizeCluster('bamboo', twigs, leaves, rng);
@@ -421,10 +431,10 @@ function buildBroadleafSpray(rng) {
   const br = () => b0 + rng() * (b1 - b0);
 
   const shoots = [
-    { x0: -0.04, y0: -0.38 * aspect, x1: 0.02, y1: 0.36 * aspect, n: 8 },
-    { x0: -0.02, y0: -0.08 * aspect, x1: -0.3, y1: 0.18 * aspect, n: 4 },
-    { x0: 0.0, y0: 0.06 * aspect, x1: 0.3, y1: 0.3 * aspect, n: 4 },
-    { x0: 0.01, y0: 0.2 * aspect, x1: -0.2, y1: 0.38 * aspect, n: 4 },
+    { x0: -0.04, y0: -0.38 * aspect, x1: 0.02, y1: 0.36 * aspect, n: 10 },
+    { x0: -0.02, y0: -0.1 * aspect, x1: -0.33, y1: 0.18 * aspect, n: 5 },
+    { x0: 0.0, y0: 0.04 * aspect, x1: 0.33, y1: 0.28 * aspect, n: 5 },
+    { x0: 0.01, y0: 0.18 * aspect, x1: -0.22, y1: 0.38 * aspect, n: 5 },
   ];
   // 8 + 4*3 = 20 片互生叶
   for (let s = 0; s < shoots.length; s++) {
@@ -461,19 +471,19 @@ function buildPineSpray(rng) {
     const len = 0.04;
     leaves.push(makeLeaf(px + Math.sin(rot) * len, py + Math.cos(rot) * len, rot, span(), br(), rng, rng(), aspect));
   };
-  for (let i = 0; i < 8; i++) {
-    const t = 0.12 + (0.8 * i) / 7;
+  for (let i = 0; i < 10; i++) {
+    const t = 0.1 + (0.82 * i) / 9;
     const px = mainA[0] + (mainB[0] - mainA[0]) * t;
     const py = mainA[1] + (mainB[1] - mainA[1]) * t;
     const side = i % 2 === 0 ? 1 : -1;
     addFascicle(px, py, side * (0.55 + rng() * 0.35));
   }
   const laterals = [
-    { t: 0.3, side: -1 },
-    { t: 0.36, side: 1 },
-    { t: 0.56, side: -1 },
+    { t: 0.26, side: -1 },
+    { t: 0.34, side: 1 },
+    { t: 0.54, side: -1 },
     { t: 0.62, side: 1 },
-    { t: 0.8, side: 1 },
+    { t: 0.8, side: -1 },
   ];
   for (const L of laterals) {
     const px = mainA[0] + (mainB[0] - mainA[0]) * L.t;
@@ -483,13 +493,11 @@ function buildPineSpray(rng) {
     const ex = px + Math.sin(ang) * len;
     const ey = py + Math.cos(ang) * len;
     twigs.push({ x0: px, y0: py, x1: ex, y1: ey, w: 0.007 });
-    const n = L.side === 1 ? 3 : 3;
-    for (let j = 0; j < n; j++) {
-      const u = 0.4 + (0.6 * j) / Math.max(1, n - 1);
-      addFascicle(px + (ex - px) * u, py + (ey - py) * u, ang + (j - 1) * 0.38);
+    for (let j = 0; j < 4; j++) {
+      const u = 0.3 + (0.7 * j) / 3;
+      addFascicle(px + (ex - px) * u, py + (ey - py) * u, ang + (j - 1.5) * 0.32);
     }
   }
-  // 顶部补 4 束（8 + 15 + 4? 控制总数在 20–26：上面 8+15=23，已到 23 不额外加，保证在 20–26 内）
   return finalizeCluster('pine', twigs, leaves, rng);
 }
 
