@@ -105,3 +105,19 @@ test('法线打包环绕差分在任意循环平移下不变（平移半周期�
     }
   }
 });
+
+test('barkTwigFieldData 竹侧枝无粗竹节深沟且确定性缓存', async () => {
+  const { barkTwigFieldData } = await import('../src/scene/barkfield.js');
+  const a = barkTwigFieldData('bamboo', 128);
+  const b = barkTwigFieldData('bamboo', 128);
+  assert.equal(a.data.length, 128 * 128 * 4);
+  assert.deepEqual(a, b);
+  // 侧枝不含深节沟：tone B 通道最大值不应出现竹节深沟的极暗值（竹节 culm B 接近 0.9*255）
+  let maxB = 0;
+  for (let i = 2; i < a.data.length; i += 4) if (a.data[i] > maxB) maxB = a.data[i];
+  assert.ok(maxB < 200, `竹侧枝纹理出现疑似竹节环暗色 tone B max=${maxB}`);
+
+  const nonBamboo = barkTwigFieldData('maple', 128);
+  const mapleMain = barkFieldData('maple', 128);
+  assert.equal(nonBamboo, mapleMain, '非竹树种的侧枝纹理直接复用主树皮数据');
+});
