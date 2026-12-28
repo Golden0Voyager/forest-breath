@@ -535,6 +535,13 @@ export class World {
     sh.uGroundShadowAmt.value = real ? 0 : 1;
     sh.uDappleAmt.value = real ? 0.35 : 1;
     sh.uShadowAmount.value = real ? 0.85 : 0.72;
+    if (!real) {
+      // 先切绑到常驻全亮深度纹理，再释放旧 shadowRT：保证 sampler2DShadow 任何时刻都不指向已释放纹理
+      const old = this.shadowRT;
+      this.shadowRT = null;
+      sh.uShadowMap.value = this.shadowFallbackRT.depthTexture;
+      if (old) disposeShadowTarget(old);
+    }
   }
 
   _layoutShafts(sunDir) {
