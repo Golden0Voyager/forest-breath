@@ -17,10 +17,10 @@ const TARGET_BW = {
   bamboo: [0.018, 0.025],
   broadleaf: [0.075, 0.105],
 };
-const LEAF_COUNT_RANGE = { maple: [80, 100], birch: [145, 180], bamboo: [95, 125], pine: [50, 70], broadleaf: [90, 120] };
-const MIN_BOX_AREA_FILL = { maple: 0.8, birch: 0.5, bamboo: 0.4, pine: 0.15, broadleaf: 0.5 };
-const TARGET_SPAN = { maple: 0.14, birch: 0.042, bamboo: 0.022, broadleaf: 0.095, pine: 0.075 };
-const BASE_W_RANGE = { maple: [0.7, 1.1], birch: [0.58, 0.8], bamboo: [0.58, 0.95], broadleaf: [0.95, 1.35], pine: [1.05, 1.5] };
+const LEAF_COUNT_RANGE = { maple: [80, 100], birch: [145, 180], bamboo: [95, 125], pine: [85, 110], broadleaf: [90, 120] };
+const MIN_BOX_AREA_FILL = { maple: 0.8, birch: 0.5, bamboo: 0.4, pine: 0.95, broadleaf: 0.9 };
+const TARGET_SPAN = { maple: 0.14, birch: 0.042, bamboo: 0.022, broadleaf: 0.08, pine: 0.085 };
+const BASE_W_RANGE = { maple: [0.7, 1.1], birch: [0.58, 0.8], bamboo: [0.58, 0.95], broadleaf: [0.8, 1.1], pine: [0.78, 1.05] };
 
 const mean = (arr) => arr.reduce((a, b) => a + b, 0) / arr.length;
 
