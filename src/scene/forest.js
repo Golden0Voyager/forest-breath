@@ -965,7 +965,7 @@ function birch(B, rng, S, q, tier, sunL) {
 const BUILDERS = { bamboo, pine, maple, birch, broadleaf };
 
 // 实例数缩放系数（由目标投影叶面积 Σsize²×alphaCov 标定，卡尺寸不变）
-const SPRAY_COUNT_SCALE = { maple: 1.3091, pine: 1.4429, birch: 4.8689, bamboo: 0.9516, broadleaf: 2.1938 };
+const SPRAY_COUNT_SCALE = { maple: 1.3091, pine: 1.672, birch: 4.2237, bamboo: 0.9516, broadleaf: 1.4587 };
 // medium/low（含移动端默认中档）采用独立的保守实例数系数，避免高画质密度外溢到移动端
 const NON_HIGH_SCALE = { maple: 0.85, pine: 1.05, bamboo: 0.58, birch: 2.4, broadleaf: 1.35 };
 
