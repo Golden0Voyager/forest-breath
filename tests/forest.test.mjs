@@ -295,3 +295,16 @@ test('簇卡叶尖世界朝向物理正确：桦/竹叶尖朝下，枫/松/阔�
     assert.ok(meanTipY > lo && meanTipY < hi, `${id} 簇卡平均叶尖世界 y=${meanTipY.toFixed(3)} 不在 (${lo}, ${hi}) 内`);
   }
 });
+
+test('松地面落叶用独立 litterQuadW 物理尺寸（针束斑 13–20cm 而非 34–58cm 大卡），且 flex 恒为 0', () => {
+  const d = buildForest('pine', 1, true, 'high');
+  const lit = d.litter;
+  assert.ok(lit.count > 0, '松地面落叶应非空');
+  assert.equal(lit.params.length, lit.count * 4);
+  for (let i = 0; i < lit.count; i++) {
+    const size = lit.params[i * 4];
+    const flex = lit.params[i * 4 + 3];
+    assert.ok(size >= 0.13 && size <= 0.2, `松地面落叶 size=${size.toFixed(3)} 不在 [0.13, 0.20]m 内`);
+    assert.equal(flex, 0, '地面落叶 flex 必须恒为 0（不参与风摆/实时阴影）');
+  }
+});
