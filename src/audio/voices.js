@@ -195,6 +195,7 @@ export function bowlStrike(eng, t, pos, f0, amp = 1) {
   const amps = [1, 0.55, 0.28, 0.1];
   const decays = [13, 8.5, 5, 2.8];
   const nodes = [bus, pan];
+  let longest = null;
   ratios.forEach((r, i) => {
     for (const det of [-1, 1]) {
       const o = ctx.createOscillator();
@@ -209,6 +210,7 @@ export function bowlStrike(eng, t, pos, f0, amp = 1) {
       o.start(t);
       o.stop(t + decays[i] * 1.2 + 0.5);
       nodes.push(g);
+      if (!longest || decays[i] > longest.decay) longest = { node: o, decay: decays[i] };
     }
   });
   // 敲击瞬间的"叮"
@@ -223,7 +225,7 @@ export function bowlStrike(eng, t, pos, f0, amp = 1) {
   src.start(t, 0.5, 0.08);
   nodes.push(bp, sg);
   bus.connect(pan).connect(eng.bus.bowl);
-  cleanup(src, nodes);
+  cleanup(longest.node, nodes);
   eng.emit('bowl', { t, pos, f0 });
 }
 
