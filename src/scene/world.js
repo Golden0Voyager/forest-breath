@@ -21,7 +21,7 @@ import {
   createShadowTarget,
 } from './shadows.js';
 import { buildForest, SPECIES } from './forest.js';
-import { buildGroundGeometry, groundY, creekX, WATER_LEVEL } from './terrain.js';
+import { buildGroundGeometry, groundY, creekX, WATER_LEVEL, waterGeometryData } from './terrain.js';
 import { mulberry32 } from '../audio/buffers.js';
 import { clamp, lerp } from '../util/math.js';
 
@@ -96,8 +96,10 @@ export class World {
     this.groundShadowTex = null;
     this.shadowRT = null;
     this.shadowFallbackRT = null;
+    this.composer = null;
     this.composerBundle = null;
     this.lastApplyMs = 0;
+    this.paused = false;
     this._preheatScheduled = false;
     this._preheatTick = 0;
     this._composerFailed = false;
@@ -174,24 +176,12 @@ export class World {
     this.ground.frustumCulled = false;
     s.add(this.ground);
 
-    const wv = [];
-    const wuv = [];
-    const wi = [];
-    const wn = 90;
-    for (let i = 0; i <= wn; i++) {
-      const z = lerp(10, -80, i / wn);
-      const cx = creekX(z);
-      wv.push(cx - 2.8, WATER_LEVEL, z, cx + 2.8, WATER_LEVEL, z);
-      wuv.push(0, i / wn, 1, i / wn);
-      if (i < wn) {
-        const a = i * 2;
-        wi.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
-      }
-    }
+    const wd = waterGeometryData();
     const wg = new THREE.BufferGeometry();
-    wg.setAttribute('position', new THREE.Float32BufferAttribute(wv, 3));
-    wg.setAttribute('uv', new THREE.Float32BufferAttribute(wuv, 2));
-    wg.setIndex(wi);
+    wg.setAttribute('position', new THREE.Float32BufferAttribute(wd.position, 3));
+    wg.setAttribute('normal', new THREE.Float32BufferAttribute(wd.normal, 3));
+    wg.setAttribute('uv', new THREE.Float32BufferAttribute(wd.uv, 2));
+    wg.setIndex(wd.index);
     this.water = new THREE.Mesh(wg, M.water);
     this.water.frustumCulled = false;
     s.add(this.water);
@@ -414,6 +404,7 @@ export class World {
     tg.setAttribute('uv', new THREE.BufferAttribute(data.trunks.uv, 2));
     tg.setAttribute('aTree', new THREE.BufferAttribute(data.trunks.tree, 4));
     tg.setAttribute('aBark', new THREE.BufferAttribute(data.trunks.bark, 4));
+    tg.setAttribute('aBarkRep', new THREE.BufferAttribute(data.trunks.barkRep, 1));
     tg.setAttribute('aFlow', new THREE.BufferAttribute(data.trunks.flow, 2));
     tg.setIndex(new THREE.BufferAttribute(data.trunks.index, 1));
     const trunks = new THREE.Mesh(tg, this.mats.trunk);
@@ -594,6 +585,7 @@ export class World {
   _applyScene(sc) {
     const _t0 = performance.now();
     this._composerFailed = false;
+    this._syncBloomFlag();
     const vis = sc.visual;
     const S = SPECIES[vis.species];
     const sh = this.shared;
@@ -734,6 +726,18 @@ export class World {
     this.lastApplyMs = performance.now() - _t0;
   }
 
+  // bloom 开关与 pixelRatio 阈值保持唯一真源（与 QUALITY 预设及 _measure 降级公式一致），与 _composerFailed 同步复位
+  _syncBloomFlag() {
+    this.q.bloom = this.q.pixelRatio >= 1.5;
+  }
+
+  // 暂停、切场景排队（pending）、薄雾过渡中或本次空闲预算不足时让位，避免在顿挫窗口跑整批纹理生成与上传
+  _shouldSkipPreheat(deadline) {
+    if (this.paused || this.pending || this.fade > 0.05) return true;
+    if (deadline && typeof deadline.timeRemaining === 'function' && deadline.timeRemaining() < 60) return true;
+    return false;
+  }
+
   // 空闲时逐个预生成尚未缓存的树种纹理并尝试上传 GPU；只写纹理缓存，绝不改当前场景 uniform/树数据
   _scheduleTexturePreheat() {
     if (this._preheatScheduled || typeof window === 'undefined') return;
@@ -741,11 +745,12 @@ export class World {
     const size0 = TEXTURE_SIZES[this.tier] ?? 1024;
     if (!list.some((id) => !hasTexture('bark', id, size0))) return;
     this._preheatScheduled = true;
-    const cb = () => {
+    const cb = (deadline) => {
       this._preheatScheduled = false;
       if (typeof document !== 'undefined' && document.hidden) return;
-      if (this.fade > 0.05) {
-        this._scheduleTexturePreheat();
+      if (this._shouldSkipPreheat(deadline)) {
+        // 延迟 500ms 再排下一次空闲，避免暂停/切场景期间立即重排造成空转
+        setTimeout(() => this._scheduleTexturePreheat(), 500);
         return;
       }
       const size = TEXTURE_SIZES[this.tier] ?? 1024;
