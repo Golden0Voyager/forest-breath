@@ -22,7 +22,7 @@ export const SPECIES = {
   pine: {
     count: 86, minDist: 3.3, clearR: 6, creekGap: 2.6, radius: 58, flex: 0.6,
     barkType: 1, bark: ['#5b4234', '#8a6a52', '#2a1e18'],
-    leaf: { w: D0_QUAD.pine.w, aspect: D0_QUAD.pine.aspect, hue: [138, 165], sat: [0.3, 0.45], lit: [0.15, 0.27] },
+    leaf: { w: D0_QUAD.pine.w, aspect: D0_QUAD.pine.aspect, hue: [126, 150], sat: [0.32, 0.48], lit: [0.22, 0.34] },
     leavesPerCluster: 7, leafFlex: 0.8, fallQuadW: 0.26,
     litter: 0.5, litterHue: [22, 36], litterS: 0.35, litterL: [0.16, 0.28],
   },
@@ -466,9 +466,26 @@ function emitCard(B, rng, crown, site, size, kind, colorFn, tree, droopBias = 0.
   const { x, y, z, d } = site;
   const sunOcc = site.sunOcc ?? 0.7;
   const outH = norm(x - crown.x, 0, z - crown.z);
-  const ax = norm(d[0] + (rng() - 0.5) * 0.4, d[1] * 0.9 + droopBias, d[2] + (rng() - 0.5) * 0.4);
+  // 簇卡叶尖在卡面基向量中的朝向：桦/竹叶尖沿 -b（rot≈π），枫/松/阔叶沿 +b。
+  // 令 aAxis（决定 b）指向期望叶尖方向的反向（桦/竹）或正向（其余），保证世界叶尖方向符合重力下垂/外展物理。
+  let ax;
+  if (B.speciesId === 'birch') {
+    ax = norm(-(d[0] * 0.3 + outH[0] * 0.35) + (rng() - 0.5) * 0.3, 0.88 + (rng() - 0.5) * 0.14, -(d[2] * 0.3 + outH[2] * 0.35) + (rng() - 0.5) * 0.3);
+  } else if (B.speciesId === 'bamboo') {
+    ax = norm(-(d[0] * 0.7 + outH[0] * 0.25) + (rng() - 0.5) * 0.3, 0.6 + (rng() - 0.5) * 0.16, -(d[2] * 0.7 + outH[2] * 0.25) + (rng() - 0.5) * 0.3);
+  } else if (B.speciesId === 'pine') {
+    // 松针团呈枝梢云枕：长轴斜向外上方鼓出，而非沿水平主枝平躺成薄饼
+    ax = norm(outH[0] * 0.62 + d[0] * 0.25 + (rng() - 0.5) * 0.34, 0.62 + (rng() - 0.5) * 0.26, outH[2] * 0.62 + d[2] * 0.25 + (rng() - 0.5) * 0.34);
+  } else {
+    ax = norm(d[0] + (rng() - 0.5) * 0.36, d[1] * 0.85 + droopBias, d[2] + (rng() - 0.5) * 0.36);
+  }
   let n;
-  if (rng() < 0.45) {
+  if (B.speciesId === 'pine') {
+    // 松云枕法线取团簇外法线（向四周外鼓并偏上），使多张卡包成立体凸面包而非平行叠片
+    const aR = rng() * TAU;
+    const rr = Math.sqrt(rng());
+    n = norm(outH[0] * 0.55 + Math.cos(aR) * rr * 0.85, 0.35 + rng() * 0.65, outH[2] * 0.55 + Math.sin(aR) * rr * 0.85);
+  } else if (rng() < 0.45) {
     const yaw = (rng() - 0.5) * 1.3;
     const cy = Math.cos(yaw);
     const sy = Math.sin(yaw);
@@ -487,23 +504,56 @@ function emitCard(B, rng, crown, site, size, kind, colorFn, tree, droopBias = 0.
   B.cluster(x, y, z, n[0], n[1], n[2], ax[0], ax[1], ax[2], size, B.cardAspect, rng(), ao, colorFn(rng, sunOcc), tree, kind);
 }
 
-function emitCardsDense(B, rng, crown, sites, targetCount, baseSize, kind, colorFn, tree, droopBias = 0.22) {
+// 沿锚点所属的细枝/枝条子线段 seg 分层铺卡：洗牌后轮询分配使各锚点卡数差 ≤1（杜绝 (i*7)%n 混叠空枝），
+// 每张卡落在 seg 的第 j 个分层子区间内并加厘米级微抖动（杜绝 0.3-0.6m 水平悬空环与环心空洞）。
+export function emitCardsDense(B, rng, crown, sites, targetCount, baseSize, kind, colorFn, tree, droopBias = 0.22) {
   const n = sites.length;
   if (!n) return;
-  const count = Math.min(Math.max(1, Math.round(targetCount * (B.countScale || 1))), n * 12);
-  for (let i = 0; i < count; i++) {
-    const s = sites[(i * 7) % n];
-    const layer = Math.floor(i / n);
-    const ringA = rng() * TAU;
-    const ringR = layer === 0 ? 0.06 : 0.2 + layer * 0.12;
-    const s2 = {
-      x: s.x + Math.cos(ringA) * ringR,
-      y: s.y + (rng() - 0.5) * 0.22,
-      z: s.z + Math.sin(ringA) * ringR,
-      d: s.d,
-      sunOcc: s.sunOcc,
-    };
-    emitCard(B, rng, crown, s2, baseSize * (0.9 + rng() * 0.2), kind, colorFn, tree, droopBias);
+  const count = Math.max(1, Math.round(targetCount * (B.countScale || 1)));
+  const order = Array.from({ length: n }, (_, i) => i);
+  for (let i = n - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    const tmp = order[i];
+    order[i] = order[j];
+    order[j] = tmp;
+  }
+  const basePerSite = Math.floor(count / n);
+  const rem = count % n;
+  const perSite = new Array(n).fill(basePerSite);
+  for (let i = 0; i < rem; i++) perSite[order[i]]++;
+
+  for (let si = 0; si < n; si++) {
+    const m = perSite[si];
+    if (m <= 0) continue;
+    const s = sites[si];
+    let x0, y0, z0, x1, y1, z1;
+    if (s.seg) {
+      x0 = s.seg[0]; y0 = s.seg[1]; z0 = s.seg[2];
+      x1 = s.seg[3]; y1 = s.seg[4]; z1 = s.seg[5];
+    } else {
+      const d = s.d || [0, 1, 0];
+      const hl = 0.08;
+      x0 = s.x - d[0] * hl; y0 = s.y - d[1] * hl; z0 = s.z - d[2] * hl;
+      x1 = s.x + d[0] * hl; y1 = s.y + d[1] * hl; z1 = s.z + d[2] * hl;
+    }
+    const dSeg = norm(x1 - x0, y1 - y0, z1 - z0);
+    const sd = s.d || dSeg;
+    const dir = norm(dSeg[0] * 0.6 + sd[0] * 0.4, dSeg[1] * 0.6 + sd[1] * 0.4, dSeg[2] * 0.6 + sd[2] * 0.4);
+    for (let j = 0; j < m; j++) {
+      const u = (j + 0.2 + rng() * 0.6) / m;
+      const uc = Math.min(1.05, Math.max(-0.05, u));
+      const jx = (rng() - 0.5) * 0.07;
+      const jy = (rng() - 0.5) * 0.06;
+      const jz = (rng() - 0.5) * 0.07;
+      const s2 = {
+        x: x0 + (x1 - x0) * uc + jx,
+        y: y0 + (y1 - y0) * uc + jy,
+        z: z0 + (z1 - z0) * uc + jz,
+        d: dir,
+        sunOcc: s.sunOcc,
+      };
+      emitCard(B, rng, crown, s2, baseSize * (0.88 + rng() * 0.24), kind, colorFn, tree, droopBias);
+    }
   }
 }
 
@@ -530,12 +580,15 @@ function emitPineCrossCards(B, rng, site, size, colorFn, tree) {
   const n2 = norm(a[1] * n1[2] - a[2] * n1[1], a[2] * n1[0] - a[0] * n1[2], a[0] * n1[1] - a[1] * n1[0]);
   const col = colorFn(rng, sunOcc);
   const ao = instanceAO(tree.crown, site.x, site.y, site.z, sunOcc);
-  for (const deg of [0, 60, 120]) {
-    const rad = deg * DEG_RAD;
+  const degs = [0, 60, 120];
+  for (let di = 0; di < degs.length; di++) {
+    const rad = degs[di] * DEG_RAD;
     const c = Math.cos(rad);
     const s = Math.sin(rad);
     const n = [n1[0] * c + n2[0] * s, n1[1] * c + n2[1] * s, n1[2] * c + n2[2] * s];
-    B.cluster(site.x, site.y, site.z, n[0], n[1], n[2], a[0], a[1], a[2], size * (0.9 + rng() * 0.2), B.cardAspect, rng(), ao, col, tree, 2);
+    // 3 张交叉卡沿枝轴方向前后错开，形成有纵深的小针梢团而非共点扁平三叉星
+    const off = (di - 1) * size * 0.2 + (rng() - 0.5) * size * 0.06;
+    B.cluster(site.x + a[0] * off, site.y + a[1] * off, site.z + a[2] * off, n[0], n[1], n[2], a[0], a[1], a[2], size * (0.9 + rng() * 0.2), B.cardAspect, rng(), ao, col, tree, 2);
   }
 }
 const DEG_RAD = Math.PI / 180;
@@ -578,7 +631,9 @@ function bamboo(B, rng, S, q, tier, sunL) {
         const dirD = norm(dx, -0.3, dz);
         for (const s of [0.5, 1]) {
           const P = qpoint(base, c, end, s);
-          sites.push({ x: P[0], y: P[1], z: P[2], d: dirD, outer: s > 0.9 });
+          const sA = qpoint(base, c, end, s === 0.5 ? 0.2 : 0.72);
+          const sB = qpoint(base, c, end, s === 0.5 ? 0.75 : 1);
+          sites.push({ x: P[0], y: P[1], z: P[2], d: dirD, outer: s > 0.9, seg: [sA[0], sA[1], sA[2], sB[0], sB[1], sB[2]] });
         }
         const hasFork = rng() < 0.6;
         if (hasFork && d < 16) {
@@ -587,7 +642,7 @@ function bamboo(B, rng, S, q, tier, sunL) {
           const e2 = [m0[0] + Math.cos(a2) * 0.32, m0[1] - 0.12, m0[2] + Math.sin(a2) * 0.32];
           const cm = [(m0[0] + e2[0]) * 0.5, m0[1] + 0.04, (m0[2] + e2[2]) * 0.5];
           B.tubeBezier(m0, cm, e2, 0.003, 0.001, tree, rng(), 0, 2, 3, 0);
-          sites.push({ x: e2[0], y: e2[1], z: e2[2], d: norm(Math.cos(a2), -0.4, Math.sin(a2)), outer: true });
+          sites.push({ x: e2[0], y: e2[1], z: e2[2], d: norm(Math.cos(a2), -0.4, Math.sin(a2)), outer: true, seg: [m0[0], m0[1], m0[2], e2[0], e2[1], e2[2]] });
         }
       }
     }
@@ -634,19 +689,19 @@ function pine(B, rng, S, q, tier, sunL) {
     let maxR = 1.2;
 
     const h0 = H * (0.34 + rng() * 0.08);
-    for (let hw = h0; hw < H * 0.96; hw += 1.0 + rng() * 0.4) {
+    for (let hw = h0; hw < H * 0.96; hw += 0.85 + rng() * 0.3) {
       const levelT = (hw - h0) / (H - h0);
       const base = polyAt(pts, hw / H);
-      const nb = 3 + Math.floor(rng() * 3);
+      const nb = 3 + Math.floor(rng() * 2);
       const a0 = rng() * TAU;
       for (let i = 0; i < nb; i++) {
         const a = a0 + (i / nb) * TAU + (rng() - 0.5) * 0.5;
         const L = (0.8 + 3.1 * Math.pow(1 - levelT, 0.85)) * (0.75 + rng() * 0.5);
         const dx = Math.cos(a);
         const dz = Math.sin(a);
-        const droop = -0.3 + 0.35 * levelT;
+        const droop = -0.18 + 0.3 * levelT;
         const m = [base[0] + dx * L * 0.5, base[1] + droop * L * 0.55, base[2] + dz * L * 0.5];
-        const end = [base[0] + dx * L, base[1] + (droop + 0.28) * L, base[2] + dz * L];
+        const end = [base[0] + dx * L, base[1] + (droop + 0.36) * L, base[2] + dz * L];
         maxR = Math.max(maxR, Math.hypot(end[0] - tree.x, end[2] - tree.z));
         const r0 = 0.026 + 0.03 * (1 - levelT);
 
@@ -674,14 +729,21 @@ function pine(B, rng, S, q, tier, sunL) {
             const E2 = [S0[0] + D2x * L2, S0[1] - 0.06 * L2 + 0.18 * L2, S0[2] + D2z * L2];
             const C2 = [S0[0] + D2x * L2 * 0.5, S0[1] - 0.05 * L2, S0[2] + D2z * L2 * 0.5];
             B.tubeBezier(S0, C2, E2, 0.012, 0.004, tree, rng(), 0, 2, 3);
-            sites.push({ x: E2[0], y: E2[1] + 0.05, z: E2[2], d: norm(D2x, 0.25, D2z) });
+            const subA = qpoint(S0, C2, E2, 0.15);
+            const subM = qpoint(S0, C2, E2, 0.58);
+            sites.push({ x: subM[0], y: subM[1] + 0.05, z: subM[2], d: norm(D2x, 0.2, D2z), seg: [subA[0], subA[1] + 0.04, subA[2], E2[0], E2[1] + 0.05, E2[2]] });
           }
         }
-        // 主枝外半段补少量锚点（远树 sites 主体）
-        const outerPts = d < 24 ? [0.5, 0.74, 0.96] : [0.45, 0.72, 1.0];
-        for (const tt of outerPts) {
+        // 主枝外 2/3 连续细枝段锚点（每段领有专属枝段，针团沿枝成串生长而非稀疏悬点）
+        const outerPts = d < 24 ? [0.34, 0.48, 0.62, 0.76, 0.9, 1.0] : [0.4, 0.62, 0.84, 1.0];
+        for (let oi = 0; oi < outerPts.length; oi++) {
+          const tt = outerPts[oi];
+          const prevT = oi === 0 ? (d < 24 ? 0.22 : 0.26) : outerPts[oi - 1];
+          const nextT = oi === outerPts.length - 1 ? 1.0 : outerPts[oi + 1];
+          const sA = qpoint(base, m, end, (prevT + tt) * 0.5);
+          const sB = qpoint(base, m, end, (nextT + tt) * 0.5);
           const P = qpoint(base, m, end, tt);
-          sites.push({ x: P[0], y: P[1] + 0.07, z: P[2], d: norm(dx, droop + 0.25, dz) });
+          sites.push({ x: P[0], y: P[1] + 0.06, z: P[2], d: norm(dx, (droop + 0.3) * 0.5, dz), seg: [sA[0], sA[1] + 0.06, sA[2], sB[0], sB[1] + 0.06, sB[2]] });
         }
       }
     }
@@ -769,7 +831,7 @@ function crownTree(B, rng, S, q, tier, p, o, speciesId, sunL) {
       const S0 = qpoint(F, C, E, tSub);
       const side = j % 2 === 0 ? 1 : -1;
       const a2 = a + side * (0.65 + rng() * 0.55);
-      const el2 = clamp(el * 0.65 + (rng() - 0.5) * 0.4 - o.droop * 0.25, -0.3, 1.2);
+      const el2 = clamp(el * 0.55 + (rng() - 0.42) * 0.85 - o.droop * 0.2, -0.35, 1.25);
       const L2 = L * (0.36 + rng() * 0.2);
       const D2 = [Math.cos(a2) * Math.cos(el2), Math.sin(el2), Math.sin(a2) * Math.cos(el2)];
       const E2 = [S0[0] + D2[0] * L2, S0[1] + D2[1] * L2, S0[2] + D2[2] * L2];
@@ -777,31 +839,55 @@ function crownTree(B, rng, S, q, tier, p, o, speciesId, sunL) {
       const drawSub = d < 26 || j < 2;
       if (drawSub) B.tubeBezier(S0, C2, E2, r * 0.16, r * 0.06, tree, rng(), 0, 2, d < 16 ? 6 : 4);
 
-      // 二级小枝末端与中段锚点（内层叶簇卡来源）
-      branchSites.push({ x: E2[0], y: E2[1], z: E2[2], d: D2, outer: true });
-      branchSites.push({ x: qpoint(S0, C2, E2, 0.5)[0], y: qpoint(S0, C2, E2, 0.5)[1], z: qpoint(S0, C2, E2, 0.5)[2], d: D2, outer: false });
+      // 二级小枝外段与中内段各领一段不相交的细枝线段（卡沿线段铺，不悬空）
+      const subMidA = qpoint(S0, C2, E2, 0.55);
+      branchSites.push({
+        x: qpoint(S0, C2, E2, 0.78)[0], y: qpoint(S0, C2, E2, 0.78)[1], z: qpoint(S0, C2, E2, 0.78)[2],
+        d: D2, outer: true, seg: [subMidA[0], subMidA[1], subMidA[2], E2[0], E2[1], E2[2]],
+      });
+      const subInA = qpoint(S0, C2, E2, 0.15);
+      const subInB = qpoint(S0, C2, E2, 0.52);
+      branchSites.push({
+        x: qpoint(S0, C2, E2, 0.34)[0], y: qpoint(S0, C2, E2, 0.34)[1], z: qpoint(S0, C2, E2, 0.34)[2],
+        d: D2, outer: false, seg: [subInA[0], subInA[1], subInA[2], subInB[0], subInB[1], subInB[2]],
+      });
 
-      // 三级细枝：每条二级小枝共 2–3 条（不是每个 t 点 2–4 条）
+      // 三级细枝：每条二级小枝共 2–3 条；每个细枝按上下/内外分段领有专属线段
       const nTwigs = rng() < 0.5 ? 2 : 3;
       const twigTs = nTwigs === 3 ? [0.38, 0.64, 0.88] : [0.4, 0.86];
       for (let ti = 0; ti < twigTs.length; ti++) {
         const T0 = qpoint(S0, C2, E2, twigTs[ti]);
         const a3 = a2 + (ti % 2 === 0 ? 1 : -1) * (0.6 + rng() * 0.65);
-        const el3 = el2 + (rng() - 0.5) * 0.55 - o.droop * 0.25;
+        const el3 = el2 + (rng() - 0.5) * 0.95 - o.droop * 0.2;
         const L3 = L2 * (0.36 + rng() * 0.22);
         const D3 = norm(Math.cos(a3) * Math.cos(el3), Math.sin(el3), Math.sin(a3) * Math.cos(el3));
         const E3 = [T0[0] + D3[0] * L3, T0[1] + D3[1] * L3, T0[2] + D3[2] * L3];
         const C3 = [T0[0] + D3[0] * L3 * 0.5, T0[1] + D3[1] * L3 * 0.45 + L3 * 0.05, T0[2] + D3[2] * L3 * 0.5];
         if (d < 22) B.tubeBezier(T0, C3, E3, 0.014, 0.004, tree, rng(), 0, 2, 3);
         if (d < 16) {
-          for (const tt of [0.55, 1]) {
-            const P = qpoint(T0, C3, E3, tt);
-            twigSites.push({ x: P[0], y: P[1], z: P[2], d: D3, outer: true });
-          }
+          const M3 = qpoint(T0, C3, E3, 0.5);
+          const pA = qpoint(T0, C3, E3, 0.26);
+          const pB = qpoint(T0, C3, E3, 0.76);
+          twigSites.push({ x: pA[0], y: pA[1], z: pA[2], d: D3, outer: false, seg: [T0[0], T0[1], T0[2], M3[0], M3[1], M3[2]] });
+          twigSites.push({ x: pB[0], y: pB[1], z: pB[2], d: D3, outer: true, seg: [M3[0], M3[1], M3[2], E3[0], E3[1], E3[2]] });
         } else {
-          twigSites.push({ x: E3[0], y: E3[1], z: E3[2], d: D3, outer: true });
+          const sA = qpoint(T0, C3, E3, 0.15);
+          const pM = qpoint(T0, C3, E3, 0.6);
+          twigSites.push({ x: pM[0], y: pM[1], z: pM[2], d: D3, outer: true, seg: [sA[0], sA[1], sA[2], E3[0], E3[1], E3[2]] });
         }
       }
+    }
+    // 一级枝外半段与末端本身的沿线锚点：包住一级枝末端，避免细枝未覆盖处伸成光秃直棍
+    for (const tt of [0.5, 0.66, 0.82, 0.96]) {
+      const segA = qpoint(F, C, E, Math.max(0.25, tt - 0.13));
+      const segB = qpoint(F, C, E, Math.min(1, tt + 0.13));
+      const P = qpoint(F, C, E, tt);
+      branchSites.push({
+        x: P[0], y: P[1], z: P[2],
+        d: norm(E[0] - F[0], E[1] - F[1], E[2] - F[2]),
+        outer: tt >= 0.75,
+        seg: [segA[0], segA[1], segA[2], segB[0], segB[1], segB[2]],
+      });
     }
   }
 
@@ -811,12 +897,15 @@ function crownTree(B, rng, S, q, tier, p, o, speciesId, sunL) {
     const P0 = polyAt(pts, tTop);
     const aTop = k * 2.3999632297 + rng() * 0.4;
     const rrTop = 0.22 + rng() * 0.5;
+    const segA = polyAt(pts, Math.max(0.75, tTop - 0.045));
+    const segB = polyAt(pts, Math.min(1, tTop + 0.045));
     branchSites.push({
       x: P0[0] + Math.cos(aTop) * rrTop,
       y: P0[1] + (rng() - 0.3) * 0.3,
       z: P0[2] + Math.sin(aTop) * rrTop,
       d: norm(Math.cos(aTop) * 0.5, 0.85, Math.sin(aTop) * 0.5),
       outer: true,
+      seg: [segA[0] + Math.cos(aTop) * rrTop * 0.5, segA[1], segA[2] + Math.sin(aTop) * rrTop * 0.5, segB[0] + Math.cos(aTop) * rrTop * 0.5, segB[1], segB[2] + Math.sin(aTop) * rrTop * 0.5],
     });
   }
 
@@ -866,11 +955,11 @@ function broadleaf(B, rng, S, q, tier, sunL) {
   const o = {
     h: [10, 16],
     r: [0.26, 0.46],
-    rx: [3.5, 5.4],
-    nb: [7, 9],
-    el: [0.28, 0.85],
-    len: [0.85, 1.2],
-    droop: 0.42,
+    rx: [3.5, 5.0],
+    nb: [8, 10],
+    el: [0.34, 0.96],
+    len: [0.88, 1.16],
+    droop: 0.34,
     cardBudget: 300,
     d2CountMul: 0.68,
     outerCap: 100,
@@ -933,9 +1022,24 @@ function birch(B, rng, S, q, tier, sunL) {
         const E3 = [P0[0] + dx * dl * 0.35, P0[1] - dl * 0.92, P0[2] + dz * dl * 0.35];
         const C3 = [P0[0] + dx * dl * 0.2, P0[1] - dl * 0.35, P0[2] + dz * dl * 0.2];
         if (d < 20) B.tubeBezier(P0, C3, E3, 0.006, 0.002, tree, rng(), 0, 2, 3);
-        const midP = qpoint(P0, C3, E3, 0.45);
-        innerSites.push({ x: midP[0], y: midP[1], z: midP[2], d: pendDir, outer: false });
-        outerPool.push({ x: E3[0], y: E3[1], z: E3[2], d: pendDir, outer: true });
+        const M2 = qpoint(P0, C3, E3, 0.5);
+        const pUp = qpoint(P0, C3, E3, 0.25);
+        const pLo = qpoint(P0, C3, E3, 0.76);
+        innerSites.push({ x: pUp[0], y: pUp[1], z: pUp[2], d: pendDir, outer: false, seg: [P0[0], P0[1], P0[2], M2[0], M2[1], M2[2]] });
+        outerPool.push({ x: pLo[0], y: pLo[1], z: pLo[2], d: pendDir, outer: true, seg: [M2[0], M2[1], M2[2], E3[0], E3[1], E3[2]] });
+      }
+      // 一级枝自身沿线锚点：叶簇包住一级枝外段与枝端，不让水平枝干光秃伸出
+      const branchDir = norm(end[0] - base[0], end[1] - base[1], end[2] - base[2]);
+      for (const ts of [0.28, 0.46, 0.64, 0.82, 0.97]) {
+        const segA = qpoint(base, c, end, Math.max(0.1, ts - 0.11));
+        const segB = qpoint(base, c, end, Math.min(1, ts + 0.11));
+        const P = qpoint(base, c, end, ts);
+        const item = {
+          x: P[0], y: P[1] + 0.03, z: P[2], d: branchDir, outer: ts >= 0.64,
+          seg: [segA[0], segA[1], segA[2], segB[0], segB[1], segB[2]],
+        };
+        if (ts >= 0.64) outerPool.push(item);
+        else innerSites.push(item);
       }
     }
     // 顶梢叶枝锚点包住桦树顶芽
@@ -943,7 +1047,13 @@ function birch(B, rng, S, q, tier, sunL) {
       const tt = 0.86 + (0.13 * j) / 7;
       const P0 = polyAt(pts, tt);
       const aT = j * 2.4;
-      outerPool.push({ x: P0[0] + Math.cos(aT) * 0.16, y: P0[1], z: P0[2] + Math.sin(aT) * 0.16, d: norm(Math.cos(aT) * 0.4, 0.2, Math.sin(aT) * 0.4), outer: true });
+      const segA = polyAt(pts, Math.max(0.8, tt - 0.03));
+      const segB = polyAt(pts, Math.min(1, tt + 0.03));
+      outerPool.push({
+        x: P0[0] + Math.cos(aT) * 0.16, y: P0[1], z: P0[2] + Math.sin(aT) * 0.16,
+        d: norm(Math.cos(aT) * 0.4, 0.2, Math.sin(aT) * 0.4), outer: true,
+        seg: [segA[0] + Math.cos(aT) * 0.12, segA[1], segA[2] + Math.sin(aT) * 0.12, segB[0] + Math.cos(aT) * 0.12, segB[1], segB[2] + Math.sin(aT) * 0.12],
+      });
     }
     const allSites = innerSites.concat(outerPool);
     computeSiteSunOcc(allSites, sunL, crown.r);
@@ -965,9 +1075,9 @@ function birch(B, rng, S, q, tier, sunL) {
 const BUILDERS = { bamboo, pine, maple, birch, broadleaf };
 
 // 实例数缩放系数（由目标投影叶面积 Σsize²×alphaCov 标定，卡尺寸不变）
-const SPRAY_COUNT_SCALE = { maple: 1.3091, pine: 1.672, birch: 4.2237, bamboo: 0.9516, broadleaf: 1.4587 };
+const SPRAY_COUNT_SCALE = { maple: 1.1, pine: 1.05, birch: 2.72, bamboo: 0.85, broadleaf: 1.35 };
 // medium/low（含移动端默认中档）采用独立的保守实例数系数，避免高画质密度外溢到移动端
-const NON_HIGH_SCALE = { maple: 0.85, pine: 1.05, bamboo: 0.58, birch: 2.4, broadleaf: 1.35 };
+const NON_HIGH_SCALE = { maple: 0.85, pine: 0.78, bamboo: 0.58, birch: 1.45, broadleaf: 1.25 };
 
 const LITTER_TREE = { x: 0, y: 0, z: 0, h: 1000 };
 
