@@ -17,10 +17,10 @@ const TARGET_BW = {
   bamboo: [0.018, 0.025],
   broadleaf: [0.075, 0.105],
 };
-const LEAF_COUNT_RANGE = { maple: [80, 100], birch: [145, 180], bamboo: [95, 125], pine: [85, 110], broadleaf: [90, 120] };
-const MIN_BOX_AREA_FILL = { maple: 0.8, birch: 0.5, bamboo: 0.4, pine: 0.95, broadleaf: 0.9 };
-const TARGET_SPAN = { maple: 0.14, birch: 0.042, bamboo: 0.022, broadleaf: 0.08, pine: 0.085 };
-const BASE_W_RANGE = { maple: [0.7, 1.1], birch: [0.58, 0.8], bamboo: [0.58, 0.95], broadleaf: [0.8, 1.1], pine: [0.78, 1.05] };
+const LEAF_COUNT_RANGE = { maple: [80, 100], birch: [145, 180], bamboo: [95, 125], pine: [62, 80], broadleaf: [90, 120] };
+const MIN_BOX_AREA_FILL = { maple: 0.8, birch: 0.5, bamboo: 0.4, pine: 0.9, broadleaf: 0.9 };
+const TARGET_SPAN = { maple: 0.14, birch: 0.042, bamboo: 0.022, broadleaf: 0.08, pine: 0.088 };
+const BASE_W_RANGE = { maple: [0.88, 1.1], birch: [0.55, 0.74], bamboo: [0.62, 0.82], broadleaf: [0.88, 1.15], pine: [0.85, 1.1] };
 
 const mean = (arr) => arr.reduce((a, b) => a + b, 0) / arr.length;
 
@@ -144,4 +144,69 @@ test('细枝 twigs 落在窗口内且与叶片附着位置一致（防 aspect �
     const frac = attached / spec.leaves.length;
     assert.ok(frac >= 0.92, `${shape} 仅 ${(frac * 100).toFixed(1)}% 叶片贴近细枝（要求 >=92%，说明枝叶脱节）`);
   }
+});
+
+test('喷雾布局包围盒铺满窗口（宽高至少占窗口 85%，禁止因 fit 缩放缩成一团留大片透明边）', () => {
+  for (const shape of SHAPES) {
+    const spec = clusterSpec(shape);
+    const aspect = CARD_ASPECT[shape];
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (const l of spec.leaves) {
+      const c = Math.abs(Math.cos(l.rot)), s = Math.abs(Math.sin(l.rot));
+      const hx = 0.5 * (c * l.span + s * l.span * l.bladeRatio);
+      const hy = (0.5 * (s * l.span + c * l.span * l.bladeRatio)) / aspect;
+      minX = Math.min(minX, l.x - hx); maxX = Math.max(maxX, l.x + hx);
+      minY = Math.min(minY, l.y - hy); maxY = Math.max(maxY, l.y + hy);
+    }
+    const wSpan = maxX - minX, hSpan = maxY - minY;
+    assert.ok(wSpan >= 0.85, `${shape} 喷雾横向跨度 ${wSpan.toFixed(3)} < 0.85（卡面左右留白过多）`);
+    assert.ok(hSpan >= 0.85, `${shape} 喷雾纵向跨度 ${hSpan.toFixed(3)} < 0.85（卡面上下留白过多、缩成一团）`);
+  }
+});
+
+test('松原语必须是细长分离松针而非掌状阔叶：细长比与 D1 卡上真实针长/针宽达标', () => {
+  const bodies = LEAF_PRIMITIVES('pine').filter((p) => p.role === 'body');
+  assert.ok(bodies.length >= 12, '松针束原语须由多根独立细针组成（>=12 根 body）');
+  const spec = clusterSpec('pine');
+  const bb = LEAF_BBOX.pine;
+  const aspect = CARD_ASPECT.pine;
+  const cardSize = spec.baseCardW; // D1 卡世界宽（松 aspect=1，卡高同为 cardSize*aspect）
+
+  const elongList = [];
+  const lenList = [];
+  const avgWList = [];
+  // 用代表性中层叶 l0 的画布变换计算像素多边形指标再折算到 D1 卡世界米
+  const l0 = spec.leaves[Math.floor(spec.leaves.length / 2)];
+  const boxW = l0.span; // W_win 归一为 1（卡宽单位）
+  const boxH = boxW * l0.bladeRatio;
+  const ca = Math.cos(l0.rot), sa = Math.sin(l0.rot);
+  for (const p of bodies) {
+    // 与 textures.js 完全一致的变换：translate -> rotate(rot) -> scale(boxW/bb.w, -boxH/bb.h) -> translate(-bb.cx,-bb.cy)
+    const P = p.pts.map(([px, py]) => {
+      const lx = (px - bb.cx) * boxW / bb.w;
+      const ly = -(py - bb.cy) * boxH / bb.h; // canvas y 向下
+      const cx = lx * ca - ly * sa;
+      const cy = lx * sa + ly * ca;
+      // 转卡面世界米：dx_m = cx，dy_up_m = -cy*aspect（H_win/W_win=aspect 且卡高 = 卡宽*aspect）
+      return [cx * cardSize, -cy * aspect * cardSize];
+    });
+    let maxD2 = 0;
+    for (let i = 0; i < P.length; i++) {
+      for (let j = i + 1; j < P.length; j++) maxD2 = Math.max(maxD2, (P[i][0] - P[j][0]) ** 2 + (P[i][1] - P[j][1]) ** 2);
+    }
+    const L = Math.sqrt(maxD2);
+    let area = 0;
+    for (let i = 0, j = P.length - 1; i < P.length; j = i++) area += (P[j][0] + P[i][0]) * (P[j][1] - P[i][1]);
+    area = Math.abs(area) * 0.5;
+    elongList.push((L * L) / Math.max(1e-9, area));
+    lenList.push(L);
+    avgWList.push(area / Math.max(1e-6, L));
+  }
+  const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
+  const meanElong = mean(elongList);
+  const meanNeedleLenM = mean(lenList);
+  const meanNeedleAvgWm = mean(avgWList);
+  assert.ok(meanElong >= 30, `松针平均细长比 L²/A=${meanElong.toFixed(1)} < 30（宽矛叶焊成掌状叶的根因）`);
+  assert.ok(meanNeedleLenM >= 0.07 && meanNeedleLenM <= 0.15, `松针在 D1 卡上的真实针长 ${(meanNeedleLenM * 100).toFixed(1)}cm 不在 7–15cm 物理范围`);
+  assert.ok(meanNeedleAvgWm <= 0.0035, `松针平均宽度 ${(meanNeedleAvgWm * 1000).toFixed(2)}mm 超 3.5mm（太宽会合并成叶片）`);
 });
