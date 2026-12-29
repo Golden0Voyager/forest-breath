@@ -39,8 +39,8 @@ vec3 leafWorldPos(vec3 localPos, vec3 localNormal, out vec3 outNormal, out mat3 
     world = aCenter + t * (localPos.x * size) + b * (localPos.y * size * uAspect);
   } else {
     float strength = windStrength() * flex;
-    float a1 = (sin(uTime * (3.3 + 2.6 * ph) + ph * 40.0) * 0.7 + sin(uTime * 9.7 + ph * 17.0) * 0.3) * strength;
-    float a2 = sin(uTime * (1.9 + ph) + ph * 23.0) * 0.6 * strength;
+    float a1 = (sin(uTime * (4.2 + 2.2 * ph) + ph * 40.0) * 0.62 + sin(uTime * 11.3 + ph * 17.0) * 0.24) * strength;
+    float a2 = sin(uTime * (2.1 + ph) + ph * 23.0) * 0.42 * strength;
     vec3 tA = t * cos(a1) + n * sin(a1);
     vec3 n1 = -t * sin(a1) + n * cos(a1);
     b2 = b * cos(a2) + n1 * sin(a2);
@@ -48,7 +48,7 @@ vec3 leafWorldPos(vec3 localPos, vec3 localNormal, out vec3 outNormal, out mat3 
     t1 = tA;
     world = aCenter + t1 * (localPos.x * size) + b2 * (localPos.y * size * uAspect) + n2 * (localPos.z * size);
     world += swayOffset(aTree.xyz, aCenter.y, aTree.w);
-    world += vec3(sin(uTime * 6.1 + ph * 31.0), cos(uTime * 4.7 + ph * 13.0), sin(uTime * 5.3 + ph * 7.0)) * 0.025 * strength;
+    world += vec3(sin(uTime * 6.1 + ph * 31.0), cos(uTime * 4.7 + ph * 13.0), sin(uTime * 5.3 + ph * 7.0)) * 0.016 * strength;
   }
   basis = mat3(t1, b2, n2);
   outNormal = normalize(t1 * localNormal.x + b2 * localNormal.y + n2 * localNormal.z);
@@ -71,15 +71,23 @@ vec3 clusterWorldPos(vec3 localPos, vec3 localNormal, out vec3 outNormal, out ma
   vec3 n = normalize(aNormal);
   vec3 b = normalize(aAxis - n * dot(n, aAxis) + vec3(1e-4));
   vec3 t = cross(b, n);
-  float a1 = sin(uTime * (1.6 + ph) + ph * 30.0) * 0.12 * windStrength();
+  float gust = windStrength();
+  float a1 = (sin(uTime * (1.6 + ph) + ph * 30.0) * 0.085 + sin(uTime * 4.6 + ph * 47.0) * 0.025) * gust;
   vec3 t1 = t * cos(a1) + n * sin(a1);
   vec3 n2 = n * cos(a1) - t * sin(a1);
-  vec3 b2 = normalize(b + t1 * sin(uTime * 1.3 + ph * 19.0) * 0.08 * windStrength());
+  vec3 b2 = normalize(b + t1 * (sin(uTime * 1.3 + ph * 19.0) * 0.055 + sin(uTime * 3.8 + ph * 29.0) * 0.018) * gust);
   vec3 world = aCenter + t1 * (localPos.x * size) + b2 * (localPos.y * size * aspect) + n2 * (localPos.z * size);
   world += swayOffset(aTree.xyz, aCenter.y, aTree.w);
   basis = mat3(t1, b2, n2);
   outNormal = normalize(t1 * localNormal.x + b2 * localNormal.y + n2 * localNormal.z);
   return world;
+}
+`;
+
+const LEAF_COVERAGE_GLSL = /* glsl */ `
+float leafCoverage(float a) {
+  float w = max(fwidth(a), 1e-4);
+  return smoothstep(uAlphaTest - w, uAlphaTest + w, a);
 }
 `;
 
@@ -104,6 +112,7 @@ uniform float uTexSize;
 uniform float uNormalStrength;
 uniform float uSheen;
 uniform float uWet;
+${LEAF_COVERAGE_GLSL}
 ${LEAF_VARYINGS}
 void main() {
   vec4 tex = texture2D(uLeaf, vUv);
@@ -112,7 +121,8 @@ void main() {
   vec2 dy = dFdy(vUv * uTexSize);
   float lod = max(0.0, 0.5 * log2(max(dot(dx, dx), dot(dy, dy))));
   float a = tex.a * (1.0 + min(lod, 6.0) * uMipAlphaBoost);
-  if (a < uAlphaTest) discard;
+  float coverage = leafCoverage(a);
+  if (coverage < 0.01) discard;
 
   vec3 V = normalize(cameraPosition - vWorld);
   vec3 Ng = normalize(vNormal);
@@ -128,22 +138,22 @@ void main() {
   float wrap = ndl * 0.5 + 0.5;
   float bd = max(dot(-V, uSunDir), 0.0);
   float back = bd * bd * bd;
-  float trans = (max(-ndl, 0.0) * 0.55 + back * 0.85) * vTrans;
+  float trans = (max(-ndl, 0.0) * 0.48 + back * 1.05) * vTrans;
   float ao = mix(0.5, 1.0, vAO);
   float sh = vShadowRecv > 0.5 ? sunShadow(vWorld + N * 0.1) : 1.0;
 
   vec3 base = vColor * tex.b;
   base *= 1.0 - 0.18 * uWet * uWet;
-  vec3 lit = base * (hemi(N) * ao + uSunColor * (max(ndl, 0.0) * 0.65 + wrap * 0.35) * mix(0.7, 1.0, vAO) * sh);
-  lit += base * uSunColor * trans * vec3(1.15, 1.08, 0.6) * 0.55 * ao * mix(0.4, 1.0, sh);
+  vec3 lit = base * (hemi(N) * ao + uSunColor * (max(ndl, 0.0) * 0.58 + wrap * 0.42) * mix(0.76, 1.0, vAO) * sh);
+  lit += base * uSunColor * trans * vec3(1.05, 1.12, 0.82) * 0.72 * ao * mix(0.5, 1.0, sh);
   float hd = max(dot(N, normalize(uSunDir + V)), 0.0);
   float h2 = hd * hd;
   float h4 = h2 * h2;
   float h8 = h4 * h4;
   float spec = h8 * h4 * h4;
-  lit += uSunColor * spec * uSheen * (0.35 + uWet * 1.1) * 0.45 * ao * sh;
+  lit += uSunColor * spec * uSheen * (0.35 + uWet * 1.1) * 0.32 * ao * sh;
   lit = applyFog(lit, vWorld);
-  gl_FragColor = vec4(lit, 1.0);
+  gl_FragColor = vec4(lit, coverage);
   ${OUTPUT}
 }`;
 
@@ -824,13 +834,15 @@ uniform sampler2D uLeaf;
 uniform float uAlphaTest;
 uniform float uMipAlphaBoost;
 uniform float uTexSize;
+${LEAF_COVERAGE_GLSL}
 varying vec2 vUv;
 void main() {
   vec2 dx = dFdx(vUv * uTexSize);
   vec2 dy = dFdy(vUv * uTexSize);
   float lod = max(0.0, 0.5 * log2(max(dot(dx, dx), dot(dy, dy))));
   float a = texture2D(uLeaf, vUv).a * (1.0 + min(lod, 6.0) * uMipAlphaBoost);
-  if (a < uAlphaTest) discard;
+  float coverage = leafCoverage(a);
+  if (coverage < 0.5) discard;
   gl_FragColor = vec4(1.0);
 }`;
 
@@ -896,6 +908,8 @@ export function createMaterials(shared) {
     vertexShader: LEAF_VERT,
     fragmentShader: LEAF_FRAG,
     side: THREE.DoubleSide,
+    transparent: true,
+    depthWrite: true,
     alphaToCoverage: false,
   });
 
@@ -904,6 +918,8 @@ export function createMaterials(shared) {
     vertexShader: CLUSTER_VERT,
     fragmentShader: LEAF_FRAG,
     side: THREE.DoubleSide,
+    transparent: true,
+    depthWrite: true,
     alphaToCoverage: false,
   });
 
