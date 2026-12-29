@@ -94,3 +94,13 @@ test('disposeShadowTarget：null 安全、先释放 depthTexture 再释放 rt、
   }));
   assert.deepEqual(calls2, ['rt']);
 });
+
+test('shadows.js 不再导出旧版 RGBA 白纹理与深度 pack/unpack GLSL 死代码', async () => {
+  const mod = await import('../src/scene/shadows.js');
+  assert.ok(!('WHITE_RGBA' in mod), '旧版 WHITE_RGBA 死代码应已移除（实时阴影统一用带 compareFunction 的 DepthTexture）');
+  assert.ok(!('PACK_DEPTH_GLSL' in mod), '旧版 PACK_DEPTH_GLSL 死代码应已移除');
+  assert.ok(!('UNPACK_DEPTH_GLSL' in mod), '旧版 UNPACK_DEPTH_GLSL 死代码应已移除');
+  assert.equal(typeof mod.createShadowTarget, 'function');
+  assert.equal(typeof mod.createShadowFallbackTarget, 'function');
+  assert.equal(typeof mod.disposeShadowTarget, 'function');
+});
