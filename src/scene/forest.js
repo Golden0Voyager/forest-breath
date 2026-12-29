@@ -24,7 +24,7 @@ export const SPECIES = {
     barkType: 1, bark: ['#5b4234', '#8a6a52', '#2a1e18'],
     leaf: { w: D0_QUAD.pine.w, aspect: D0_QUAD.pine.aspect, hue: [126, 150], sat: [0.32, 0.48], lit: [0.22, 0.34] },
     leavesPerCluster: 7, leafFlex: 0.8, fallQuadW: 0.26,
-    litter: 0.5, litterHue: [22, 36], litterS: 0.35, litterL: [0.16, 0.28],
+    litter: 0.5, litterHue: [22, 36], litterS: 0.35, litterL: [0.16, 0.28], litterQuadW: [0.13, 0.2],
   },
   maple: {
     count: 62, minDist: 4.4, clearR: 6.5, creekGap: 2.8, radius: 56, flex: 0.9,
@@ -1155,6 +1155,6 @@ function litter(B, rng, S, q, water, sunL) {
     const cs = lerp(0.58, 1.0, shade01);
     const col = [rawCol[0] * cs, rawCol[1] * cs, rawCol[2] * cs];
     const ao = lerp(0.4, 0.88, shade01);
-    B.litterLeaf(x, y, z, Math.cos(yaw) * tilt, 1, Math.sin(yaw) * tilt, -Math.sin(yaw), (rng() - 0.5) * 0.2, Math.cos(yaw), lerp(S.leaf.w[0], S.leaf.w[1], rng()), rng(), ao, 0, col, LITTER_TREE);
+    B.litterLeaf(x, y, z, Math.cos(yaw) * tilt, 1, Math.sin(yaw) * tilt, -Math.sin(yaw), (rng() - 0.5) * 0.2, Math.cos(yaw), lerp((S.litterQuadW ?? S.leaf.w)[0], (S.litterQuadW ?? S.leaf.w)[1], rng()), rng(), ao, 0, col, LITTER_TREE);
   }
 }
