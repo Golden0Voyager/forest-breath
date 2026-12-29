@@ -268,6 +268,7 @@ const TRUNK_VERT = /* glsl */ `
 ${COMMON}
 attribute vec4 aTree;
 attribute vec4 aBark;
+attribute float aBarkRep;
 attribute vec2 aFlow;
 uniform float uBarkType;
 uniform float uBarkTileW;
@@ -276,8 +277,8 @@ ${TRUNK_VARYINGS}
 void main() {
   vec3 wp = position + swayOffset(aTree.xyz, position.y, aTree.w);
   float seed = aBark.x;
-  // 环周整数重复次数保证接缝两侧 u 差为整数 reps，RepeatWrapping 下完全无缝
-  float reps = max(1.0, floor(6.2831853 * aBark.z / uBarkTileW + 0.5));
+  // 管级固定整数环周重复（CPU 按基准半径 r0 算一次存 aBarkRep），任意环间插值均保证接缝 u 差为整数
+  float reps = aBarkRep;
   // 竹节位于纹理固定高度相位，竖向不加 seed 偏移以便侧枝按弧长精确对齐竹节
   float vy = uv.y / uBarkTileH + (uBarkType < 0.5 ? 0.0 : seed * 3.1);
   vBarkUv = vec2(uv.x * reps + seed * 0.37, vy);
@@ -335,7 +336,11 @@ void main() {
   vec3 base = tone < 0.5 ? mix(uBarkA, uBarkB, tone * 2.0) : mix(uBarkB, uBarkC, (tone - 0.5) * 2.0);
 
   float mossW = 0.0;
-  if (uBarkType > 1.5 && uBarkType < 2.5) {
+  if (uBarkType > 0.5 && uBarkType < 1.5) {
+    // 松：湿润雨水环境下树皮鳞片间附生薄苔（竹 0 与桦非基部保持无苔藓）
+    float mossN = texture2D(uNoiseTex, vBarkUv * vec2(0.48, 0.3)).r;
+    mossW = smoothstep(0.6, 0.78, mossN + 0.14 * N0.y + 0.12 * (1.0 - smoothstep(0.0, 4.5, vRootH)));
+  } else if (uBarkType > 1.5 && uBarkType < 2.5) {
     // 枫：沟纹基础上有少量湿润苔斑
     float mossN = texture2D(uNoiseTex, vBarkUv * vec2(0.45, 0.22)).r;
     mossW = smoothstep(0.62, 0.8, mossN + 0.15 * N0.y + 0.18 * (1.0 - smoothstep(0.0, 4.0, vRootH)));
@@ -527,9 +532,10 @@ varying vec3 vNormal;
 void main() {
   vec3 col = vColor * mix(0.45, 1.18, vH);
   float sh = sunShadow(vWorld + vec3(0.0, 0.06, 0.0));
-  float ambOcc = mix(mix(1.0, sunVis(vWorld.xz), 0.25), mix(1.0, mix(0.62, 1.0, sh), 0.8), uShadowOn);
+  float sv = sunVis(vWorld.xz);
+  float ambOcc = mix(mix(1.0, sv, 0.25), mix(1.0, mix(0.62, 1.0, sh), 0.8), uShadowOn);
   vec3 N = normalize(vNormal);
-  col *= hemi(N) * ambOcc + uSunColor * max(dot(N, uSunDir), 0.0) * sunVis(vWorld.xz) * sh;
+  col *= hemi(N) * ambOcc + uSunColor * max(dot(N, uSunDir), 0.0) * sv * sh;
   col = applyFog(col, vWorld);
   gl_FragColor = vec4(col, 1.0);
   ${OUTPUT}
