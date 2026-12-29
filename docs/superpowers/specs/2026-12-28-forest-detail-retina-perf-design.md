@@ -177,7 +177,7 @@
      // shade ∈ [0.52, 1.0]：簇内 AO 明暗（下层低、上层高）
      crop: [u0, v0, du, dv],   // 纹理 UV 子矩形（v 自下而上，v0 对应卡底），与 CARD_ASPECT 精确匹配
      meanSpan,                 // leaves 的 span 平均值
-     targetSpan,               // 该树种 D1 标准卡上目标叶宽/针束展开宽（米）：maple 0.14、birch 0.042、bamboo 0.022、broadleaf 0.095、pine 0.075
+     targetSpan,               // 该树种 D1 标准卡上目标叶宽/针束展开宽（米）：maple 0.14、birch 0.042、bamboo 0.022、broadleaf 0.08、pine 0.088
    }
    ```
    - **UV 裁切矩形推导（精确、防拉伸、防上下翻转）**：
@@ -196,13 +196,13 @@
 
      | shape | `leaves.length` | `span`（叶宽/针束扇宽占卡宽比）区间 | `meanSpan` 目标 | `bladeRatio`（叶身长宽比；松为针长/针束扇宽） | `targetSpan`（米，D1 卡画叶目标宽/针束扇宽） | 由公式 `baseCardW = targetSpan/meanSpan` 得 D1 基础卡宽 |
      |---|---|---|---|---|---|---|
-     | maple | `90`（区间 `80–100`） | `0.145–0.175` | ~0.161 | `0.92–1.0` | `0.14` | **~0.87m**（卡上画叶宽 = `size*span` ≈ 14cm） |
-     | birch | `160`（区间 `145–180`） | `0.056–0.068` | ~0.0623 | `1.45–1.6` | `0.042` | **~0.67m**（画叶宽 ≈ 4.2cm、长 ≈ 6.3cm） |
-     | bamboo | `110`（区间 `95–125`） | `0.026–0.032` | ~0.029 | `5.9–6.9` | `0.022` | **~0.76m**（画叶宽 ≈ 2.2cm、叶长 ≈ 14cm） |
-     | broadleaf | `105`（区间 `90–120`） | `0.080–0.090` | ~0.0852 | `1.6–1.8` | `0.095` | **~1.12m**（画叶宽 ≈ 9.5cm、长 ≈ 16cm） |
-     | pine | `60`（区间 `50–70`，项为针束） | `0.055–0.065`（针束扇宽占比） | ~0.0594 | `1.8–2.2` | `0.075`（针束扇宽） | **~1.26m**（针束扇宽 ≈ 7.5cm、针长 ≈ 15cm；松 D1 为远中景大枝喷雾卡，近景另由缩小后的 `kind=2` 交叉卡表现单束针叶） |
+     | maple | `90`（区间 `80–100`） | `~0.125–0.155` | ~0.1418 | `0.92–1.0` | `0.14` | **~0.99m**（卡上画叶宽 = `size*span` ≈ 14cm） |
+     | birch | `160`（区间 `145–180`） | `~0.059–0.072` | ~0.0658 | `1.45–1.6` | `0.042` | **~0.64m**（画叶宽 ≈ 4.2cm、长 ≈ 6.5cm） |
+     | bamboo | `110`（区间 `95–125`） | `~0.028–0.035` | ~0.0314 | `5.9–6.9` | `0.022` | **~0.70m**（画叶宽 ≈ 2.2cm、叶长 ≈ 14cm） |
+     | broadleaf | `105`（区间 `90–120`） | `~0.075–0.085` | ~0.0798 | `1.6–1.8` | `0.08` | **~1.00m**（画叶宽 ≈ 8cm、长 ≈ 14cm） |
+     | pine | `70`（区间 `62–80`，项为细松针枝单元） | 原始 `[0.105,0.125]` 经相似缩放 | ~0.0914 | `1.95–2.25` | `0.088`（针枝扇展目标） | **~0.96m**（单针在 D1 卡上画长 ≈ 8–9cm、平均针宽 ≈ 1.6–1.8mm、细长比 L²/A ≥ 30，20 根细针/单元沿枝轴两侧分离着生） |
 
-   - 坐标与细枝一致性契约（终审修复定案）：`leafspec` 内部统一在物理卡宽坐标系生成细枝端点与叶片附着点（`x` 为卡宽分数、`y物理` 为卡宽单位高度），细枝只在最终输出时做一次 `/aspect` 转为窗高分数；所有细枝端点与叶片旋转外接盒按**同一比例 `k` 绕原点缩放**精确约束在 `[-0.494, 0.494]` 窗口内（禁止逐叶独立硬夹导致枝叶脱节）。单测断言所有 twig 坐标在 `[-0.495,0.495]` 且 ≥92% 叶片中心距细枝线段距离 ≤ `max(0.07, span*bladeRatio*0.62)`。
+   - 坐标与细枝一致性契约（终审修复定案）：`leafspec` 内部统一在物理卡宽坐标系生成细枝端点与叶片附着点（`x` 为卡宽分数、`y物理` 为卡宽单位高度），细枝只在最终输出时做一次 `/aspect` 转为窗高分数；采用**纯相似变换铺满窗口**：先算叶与细枝整体包围盒中心并平移到窗口中心，再按同一比例 `k` 同时缩放细枝端点位置、叶片附着点与 `l.span`（`w` 同步缩放，`bladeRatio`/`rot` 不变，保证叶形与枝叶附着关系完全不变），精确解线性约束使所有旋转叶外接盒与细枝端点恰好落在 `[-0.48, 0.48]` 内；`baseCardW = targetSpan/meanSpan` 自动补偿使 D1 画叶物理宽恒等于 `targetSpan`；并由 `SHOOT_SPREAD` 收窄锚点横向展布使原始枝框纵横比贴合卡窗，单测断言喷雾外接框宽与高跨度均 ≥0.85（禁止缩成中下部棉球留大片透明边）。禁止逐叶独立硬夹导致枝叶脱节。单测断言所有 twig 坐标在 `[-0.495,0.495]` 且 ≥92% 叶片中心距细枝线段距离 ≤ `max(0.07, span*bladeRatio*0.62)`。
 
    - 植物形态要求（写入 `clusterSpec` 构造规则并有单测）：
      - `maple`：**对生叶序**，主枝折线 + 2–3 条侧枝（记入 `twigs`），每节左右对生一对叶（`rot` 一对左右外展 `±(0.5–1.1)` rad，叶尖斜向外上方，不全朝下），多节对生共 90 片（区间 80–100）。
@@ -333,7 +333,7 @@
 - 三个阴影材质 `m.shadowSolid / m.shadowLeaf / m.shadowCluster` 的 `uniforms` 改为 `{ ...shared, uAspect..., uAlphaTest..., uMipAlphaBoost..., uTexSize..., uUvRect... }`（展开 `...shared` 使 `uTime/uWind/uGust/uWindDir/uFlex` 与主材质共享同一 uniform 引用，风参数变化同步到烘焙帧；展开 `...shared` 虽在 JS 对象里多几个引用键，但 GLSL 未使用的 uniform 被编译器剔除，不产生任何 draw call 绑定开销或 sampler 校验问题）。阴影材质不需要 `side` 特殊改动：保持 `THREE.DoubleSide`。
 - 阴影片元着色器：
   - `SHADOW_SOLID_FRAG`：`void main() { gl_FragColor = vec4(1.0); }`（不写 `PACK_DEPTH_GLSL`）。
-  - `SHADOW_ALPHA_FRAG`：在 `discard` 之前计算 `lod`（`dFdx/dFdy` of `vUv * uTexSize`）与补偿 `a = texture2D(uLeaf, vUv).a * (1.0 + min(lod, 6.0) * uMipAlphaBoost)`，`if (a < uAlphaTest) discard; gl_FragColor = vec4(1.0);`。`uAlphaTest` 与 `uMipAlphaBoost` 由 `_applyScene` 从 `M.leaf`/`M.cluster` 的当前值**同源拷贝**（`M.shadowLeaf.uniforms.uAlphaTest.value = M.leaf.uniforms.uAlphaTest.value` 等），保证阴影裁切轮廓与主视图逐像素一致。`uMipAlphaBoost` 默认 `0.12`（松设 `0.16`，在 `_applyScene` 按 `vis.species === 'pine' ? 0.16 : 0.12` 同步主材质与阴影材质）。
+  - `SHADOW_ALPHA_FRAG`：在 `discard` 之前计算 `lod`（`dFdx/dFdy` of `vUv * uTexSize`）与补偿 `a = texture2D(uLeaf, vUv).a * (1.0 + min(lod, 6.0) * uMipAlphaBoost)`，`if (a < uAlphaTest) discard; gl_FragColor = vec4(1.0);`。`uAlphaTest` 与 `uMipAlphaBoost` 由 `_applyScene` 从 `M.leaf`/`M.cluster` 的当前值**同源拷贝**（`M.shadowLeaf.uniforms.uAlphaTest.value = M.leaf.uniforms.uAlphaTest.value` 等），保证阴影裁切轮廓与主视图逐像素一致。`uMipAlphaBoost` 在 `_applyScene` 统一设为 `0.06` 并同源拷给 `M.shadowLeaf / M.shadowCluster`（轻量补偿防远距针叶轻微缩光，避免大 boost 把叶隙胀成实心团）。
 
 ### 6.3 叶片/叶簇材质 `LEAF_FRAG` 与几何
 
@@ -345,7 +345,7 @@
 - `FALL_VERT` 保留原飘落位置与旋转公式，`vUv = uv`、`vNormal` 照旧、`vT = t`、`vB = b`、`vAO = 0.85`、`vTrans = 0.6`、`vShadowRecv = 0.0`。
 - **`LEAF_VERT / CLUSTER_VERT / FALL_VERT` 全部声明并写入同一组 9 个 varyings**：`vUv, vColor, vWorld, vNormal, vT, vB, vAO, vTrans, vShadowRecv`（`LEAF_VERT` 内部若有分支，所有 varyings 在分支内赋值齐全或分支后统一赋值）。
 - `LEAF_FRAG` 定案：
-  - uniforms 新增：`uNormalStrength`（D0 leaf `0.65`、cluster `0.85`、falling `0.6`），已有 `uAlphaTest`、`uTexSize`、`uSheen`、`uWet`；新增 `uMipAlphaBoost`（默认 `0.12`，松 `0.16`）。
+  - uniforms 新增：`uNormalStrength`（D0 leaf `0.65`、cluster `0.85`、falling `0.6`），已有 `uAlphaTest`、`uTexSize`、`uSheen`、`uWet`；新增 `uMipAlphaBoost`（`_applyScene` 统一同步为 `0.06`）；`uSheen` 在 `_applyScene` 按树种同步（松 0.30、竹 0.32、桦 0.28、枫 0.26、阔叶 0.28，簇卡；单叶乘 0.85）。
   - 片元步骤：
     1. `vec4 tex = texture2D(uLeaf, vUv);`
     2. 导数与 mip 覆盖率补偿（`discard` 前）：`lod = max(0.0, 0.5*log2(max(dot(dx, dx), dot(dy, dy))))`（`dx = dFdx(vUv*uTexSize)`，`dy = dFdy(vUv*uTexSize)`），`a = tex.a * (1.0 + min(lod, 6.0) * uMipAlphaBoost);`
@@ -479,7 +479,7 @@
 | `maple` `trunks.count` | `29,460` | **`34,000`** | ~30k |
 | `birch` `trunks.count` | `33,141` | **`36,000`** | ~30k |
 | `broadleaf` `trunks.count` | `34,542` | **`43,000`** | ~38.3k（修订上限 43,000，见 §12 Ruling） |
-| `clusters.count`（全部卡片总数，high 档） | 枫 8290 / 松 12972 / 竹 23197 / 桦 4111 / 阔叶 7517 | **high**：枫 `≤ 17,000`、松 `≤ 20,000`、竹 `≤ 24,000`、桦 `≤ 28,000`、阔叶 `≤ 26,000`；**medium（含移动端默认）**：枫 `≤ 9,000`、松 `≤ 9,000`、竹 `≤ 14,000`、桦 `≤ 11,000`、阔叶 `≤ 13,000`（`NON_HIGH_SCALE` 独立系数，见 §12） | 有效叶面积标定 + 独立实测 GPU ms 约束（修订，见 §12） |
+| `clusters.count`（全部卡片总数，high 档） | 枫 8290 / 松 12972 / 竹 23197 / 桦 4111 / 阔叶 7517 | **high**：枫 `≤ 12,300`、松 `≤ 18,500`、竹 `≤ 18,000`、桦 `≤ 24,200`、阔叶 `≤ 14,000`；**medium（含移动端默认）**：枫 `≤ 7,500`、松 `≤ 8,000`、竹 `≤ 11,800`、桦 `≤ 10,500`、阔叶 `≤ 10,200`（`NON_HIGH_SCALE` 独立系数，全部来自收紧后的测试字面量 `CLUSTER_BUDGET` 与 `MEDIUM_CLUSTER_CAP`） | 有效叶面积标定 + 独立实测 GPU ms 约束（修订，见 §12） |
 | `leaves.count`（D0 单片叶数） | 枫 2702 / 松 0 / 竹 13132 / 桦 5376 / 阔叶 4340 | 枫 `≤ 8,000`、松 `= 0`（契约）、竹 `≤ 15,000`、桦 `≤ 12,000`、阔叶 `≤ 8,000` | 外圈细枝位放 D0 |
 
 - **调参优先级**：若实测超管体顶点硬上限，依次调整：① 缩短三级细枝管体/二级小枝管体的距离阈值（如 `22 → 20` 或 `26 → 23`）；② 降低 `d ≥ 26` 代表小枝的根数（2 → 1.5 概率抽取）或松一级枝每轮枝数在 `[3,5]` 范围内取偏低端；**不得**把近景 `d < 16` 主干 `radial` 降到 8 以下、不得把 `n` 降到 1（避免曲线拉直成棍子），不得砍掉近景叶簇使树冠变秃。
@@ -492,7 +492,7 @@
 - 卡宽 `size` 由 `leafspec` 计算的基础卡宽 `baseCardW = targetSpan / meanSpan` 乘档位系数（`sizeMul`）：
   - D1（`level === 1` 树）：`kind = 0`，`sizeMul = 1.0`（`size` 在 `emitCardsDense` 内现有 `(0.88 + rng()*0.28)` 抖动保留 → 均值约 `1.02`，即画叶宽 ≈ `targetSpan`）；
   - D2（`level === 2` 树）：`kind = 1`，`sizeMul = 1.25`（补远树卡片数减少的体积，画叶宽 ≈ `1.25 * targetSpan` 仍在真实范围附近）；
-  - D0 内层卡（`level === 0` 树的卡片）：`kind = 3`，枫/阔叶 `sizeMul = 0.85`（近景内层卡比中景卡略小，层次细腻），桦/竹 `sizeMul = 0.85`，松内层如铺卡用 `0.85`（松 `level === 0` 当前只铺 `kind=2` 交叉卡——松 `level === 0` 保留 3 面 `kind=2` 交叉卡模拟近景针叶束团，交叉卡 `size` 用 `baseCardW` 的 `0.75` 倍（松均值约 0.95m，单测硬约束均值 `< 1.05m`，收敛近景针束交叉面片面积，见 §12））。
+  - D0 内层卡（`level === 0` 树的卡片）：`kind = 3`，枫/阔叶 `sizeMul = 0.85`（近景内层卡比中景卡略小，层次细腻），桦/竹 `sizeMul = 0.85`，松内层如铺卡用 `0.85`（松 `level === 0` 铺 `kind=2` 交叉卡：保留 3 面交叉卡并沿枝轴方向前后错开 `size*0.2` 形成有纵深的小针梢团而非共点扁平三叉星，交叉卡 `size` 用 `baseCardW` 的 `0.75` 倍——当前实测均值约 `0.72m`，单测字面量硬约束均值 `< 0.85m`）。
 - 单测按 `kind` 分别断言 `mean(size) * meanSpan` 与 `targetSpan` 的比值区间：
   - `kind === 0`（D1）：枫/桦/竹/阔叶比值在 `[0.9, 1.12]`；松 `kind=0` 比值在 `[0.88, 1.15]`；
   - `kind === 3`（D0 内层）：比值在 `[0.78, 1.0]`；
@@ -603,10 +603,10 @@
 Node `node --test`（无 DOM）：
 1. `tests/leafspec.test.mjs`（新增）：
    - `CARD_ASPECT` 与 `SPECIES` 叶参数公式自洽：用 `LEAF_BBOX` 反算 `S.leaf.w` 与 `S.leaf.aspect` 后，在 `[w0, w1]` 两端点计算画叶宽 `size*LEAF_BBOX.w` 等于目标 `[bw0,bw1]`、画叶长宽比 `(size*aspect*LEAF_BBOX.h)/(size*LEAF_BBOX.w)` 等于 `BLADE_RATIO`（误差 `< 1e-9`）；
-   - `clusterSpec(shape)`：确定性 deepEqual；`leaves.length` 在各族区间（枫 80–100、桦 145–180、竹 95–125、松 50–70、阔叶 90–120），细枝端点在窗口内且 ≥92% 叶片附着于细枝；`twigs.length > 0`；`crop` 在 `[0,1]` 内且 `dv/du` 与 `CARD_ASPECT[shape]` 误差 `< 1e-9`；`v0` 为下原点公式 `0.5 - dv/2`；
+   - `clusterSpec(shape)`：确定性 deepEqual；`leaves.length` 在各族区间（枫 80–100、桦 145–180、竹 95–125、松 62–80、阔叶 90–120），细枝端点在窗口内且 ≥92% 叶片附着于细枝；`twigs.length > 0`；`crop` 在 `[0,1]` 内且 `dv/du` 与 `CARD_ASPECT[shape]` 误差 `< 1e-9`；`v0` 为下原点公式 `0.5 - dv/2`；
    - 旋转边界不裁切：按 `boxW/W_win = span`、`boxH/W_win = span*bladeRatio` 计算旋转后矩形在 x/y 的投影半宽/半高，断言 `|x| + projHalfX ≤ 0.5 + 0.002` 且 `|y| + projHalfY ≤ 0.5 + 0.002`；
    - 方向语义：竹 ≥80% 叶 `cos(rot) < -0.1`（朝下扇形），桦 ≥70% 叶 `cos(rot) < 0`；`shade ∈ [0.5, 1.0]` 且非全部相等（有簇内层次）；
-   - `baseCardW = targetSpan / meanSpan` 数值落在修订后 §5.1 表格预期区间（枫 `[0.7, 1.1]`、桦 `[0.58, 0.8]`、竹 `[0.58, 0.95]`、阔叶 `[0.95, 1.35]`、松 `[1.05, 1.5]`）；物理目标 `targetSpan` 与 `meanSpan` 在测试中写字面量，禁止引用源码 `spec.targetSpan` 自证。
+   - `baseCardW = targetSpan / meanSpan` 数值落在修订后 §5.1 表格预期区间（枫 `[0.88, 1.1]`、桦 `[0.55, 0.74]`、竹 `[0.62, 0.82]`、阔叶 `[0.88, 1.15]`、松 `[0.85, 1.1]`）；物理目标 `targetSpan` 与 `meanSpan` 在测试中写字面量，禁止引用源码 `spec.targetSpan` 自证。
 2. `tests/textures.test.mjs`：保留 `TEXTURE_SIZES` 测试；`clusterLayout` 若保留导出则改测返回 `clusterSpec(shape).leaves`；缓存 key 纯函数 `textureCacheKey` 对 `leaf/bark/barkTwig/cluster/groundDetail/noise` 各 family 在所有树种与 `512/1024` 尺寸下生成的 key **两两不重复**。
 3. `tests/barkfield.test.mjs`（新增）：
    - `barkHeightAt` 周期：`u+1` 与 `v+1` 与原点值误差 `< 1e-6`（5 树种 × 30 采样点）；
@@ -694,3 +694,10 @@ Node `node --test`（无 DOM）：
 1. **喷雾单卡叶数、`targetSpan` 与 `baseCardW`**：为了在纯程序纹理、无外部资产前提下消除“大纸片/棉球”观感并保持单叶真实物理尺寸（枫叶宽 ~14cm、桦叶宽 ~4.2cm、竹叶宽 ~2.2cm/长 ~14cm、阔叶 ~9.5cm、松针束扇宽 ~7.5cm/针长 ~15cm），单卡喷雾采用更多小叶片（90/160/110/105/60）而非 16–30 片大叶，卡宽相应为 0.87/0.67/0.76/1.12/1.26m；松近景单束针叶由 `kind=2` 交叉卡承担，`kind=2` 尺寸定为 `0.75 * baseCardW`（均值 ~0.95m，测试字面量上限 `<1.05m`）。
 2. **实例预算与 `NON_HIGH_SCALE`**：`high` 档 `SPRAY_COUNT_SCALE` 按有效投影叶面积闭环标定（枫 100%、松 100%、桦 ~155%、竹 ~104%、阔叶 ~91% 相对基线），对应 §7.2 修订后的 high 实例上限；非 high 档改用独立 `NON_HIGH_SCALE`（枫 0.85、松 1.05、竹 0.58、桦 2.4、阔叶 1.35），避免高画质密度外溢到移动端 `medium`（medium 实测卡片数与硬上限见 §7.2）。
 3. **细枝与叶片坐标统一缩放**：`twigs` 只除一次 `aspect`；细枝端点与叶片附着点按同一 `k` 缩放，同时满足窗口不裁切与 ≥92% 叶片几何附着（替代原逐叶独立夹取造成的枝叶错位）。
+
+### 12.2 终审后视觉归因与最终定案（代码/测试同步依据）
+
+1. **细枝线段铺卡取代水平悬空环**：原 `emitCardsDense` 对 `layer>=1` 将卡片置于距锚点 `0.32–0.56m` 的水平随机环（`ringR` 从 `0.06` 跳到 `0.32` 形成环心空洞），且按 `(i*7)%n` 取样混叠，造成“细枝光杆 + 悬空叶团/棉球”。现改为：洗牌后轮询分配使各锚点卡数差 ≤1，每个锚点领有一段真实枝条/细枝子线段 `seg`，卡片在 `seg` 上按 `j` 分层取 `u` 并加厘米级微抖动（≤0.07m 范围），测试断言锚点分卡差 ≤1、全部卡距所属线段 ≤0.12m、同锚点卡沿线段跨度 ≥0.45。`crownTree`（枫/阔叶）、桦、松、竹均补齐一级枝外段与枝端的 `seg` 锚点包住枝干。
+2. **簇卡叶尖世界朝向物理契约**：`clusterTexture` 中桦/竹叶尖在卡面基向量中沿 `-b`（`rot≈π`），若 `ax`（决定 `b`）沿向下的 `site.d` 会使世界叶尖朝天（实测桦平均世界叶尖 y 高达 `+0.676`）。现 `emitCard` 对桦/竹令 `ax` 取期望下垂叶尖方向的反向（桦 `y≈-0.88` 朝下偏外、竹朝外下方），枫/松/阔叶沿 `+b`（松额外取向外上方云枕朝向与团簇外法线避免水平薄饼）；单测断言 `buildForest` 全树簇卡平均世界叶尖 y：桦 `< -0.25`、竹 `< -0.2`、枫/松/阔叶 `> -0.12`。
+3. **松针原语真针化**：原 `rawPineFascicle` 7 个多边形共基发出、角度间隔 10° 且半宽 `0.052`（针间距小于针宽），几何并集即为掌状阔叶。改为沿细枝轴两侧交替着生 20 根细长微弯针，D1 卡上实测针长 ~8–9cm、平均针宽 ~1.7mm、细长比 L²/A ≥30（测试下限 30），配保覆盖的轻量 `mipBoost=0.06`（保留 `dFdx/dFdy` 在 `discard` 前的标准 alpha-test 以保持针尖毛刺感；曾对比试验哈希 alpha 覆盖采样，FXAA 平滑后仍偏团块且软化了针尖外缘，A/B 对比后弃用）。
+4. **溪流 shader 物理重写**：原 `WATER_FRAG` 各向同性噪声法线斜率过大（`±0.35`）且 `fres` 幂次低、低仰角混亮地平线，导致溪面布满奶白色亮斑。改为顺流各向异性细波纹、小波斜率、Schlick 五次方 Fresnel（`F0=0.03`）、低仰角反射两岸树荫/高仰角反射天光、太阳高光集中于 `rs^256` 细闪点（配少量 `rs^64` 柔光），实测截图白色浮斑完全消除。
