@@ -124,3 +124,24 @@ export function buildGroundGeometry(segments = 112, halfSize = 120) {
 
   return { position, normal, uv, index };
 }
+
+/** 水面几何纯数据：顶点高度 WATER_LEVEL，带单位朝上法线 (0,1,0)，供复用 GROUND_VERT 时安全归一化且与原网格顶点/UV/索引一致。 */
+export function waterGeometryData() {
+  const position = [];
+  const normal = [];
+  const uv = [];
+  const index = [];
+  const wn = 90;
+  for (let i = 0; i <= wn; i++) {
+    const z = 10 + (-80 - 10) * (i / wn);
+    const cx = creekX(z);
+    position.push(cx - 2.8, WATER_LEVEL, z, cx + 2.8, WATER_LEVEL, z);
+    normal.push(0, 1, 0, 0, 1, 0);
+    uv.push(0, i / wn, 1, i / wn);
+    if (i < wn) {
+      const a = i * 2;
+      index.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+    }
+  }
+  return { position, normal, uv, index };
+}
