@@ -31,6 +31,7 @@ const store = loadStore();
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const coarse = window.matchMedia('(pointer: coarse)').matches;
 const qParam = params.get('q');
+const showFpsHud = params.get('fps') === '1';
 const quality = ['low', 'medium', 'high'].includes(qParam) ? qParam : coarse ? 'medium' : 'high';
 
 const engine = new AudioEngine();
@@ -126,6 +127,7 @@ function switchScene(id) {
 function togglePlay() {
   if (!started || ending) return;
   paused = !paused;
+  if (world) world.paused = paused;
   if (paused) {
     pausedAt = performance.now();
     engine.pause();
@@ -177,6 +179,7 @@ function restart(withTimer) {
   ui.hideEnd();
   ending = false;
   paused = false;
+  if (world) world.paused = false;
   ui.setPlaying(true);
   engine.fadeTo(1, 6);
   world.fadeIn(6);
@@ -207,10 +210,33 @@ if (world) {
   window.addEventListener('resize', () => world.resize());
 }
 
+// 仅 ?fps=1 开启的帧率角标：只读取帧计数与渲染尺寸，不改变 autoQuality 或画质档位
+let hudEl = null;
+let hudFrames = 0;
+if (showFpsHud && world) {
+  hudEl = document.createElement('div');
+  hudEl.id = 'fps-hud';
+  hudEl.style.cssText = 'position:fixed;left:10px;top:10px;z-index:9999;pointer-events:none;padding:4px 9px;border-radius:6px;background:rgba(10,16,12,0.55);color:#dff3d8;font:12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:0.02em;';
+  hudEl.textContent = '...';
+  document.body.appendChild(hudEl);
+  let hudLastTime = performance.now();
+  let hudLastFrames = 0;
+  setInterval(() => {
+    const now = performance.now();
+    const dt = (now - hudLastTime) / 1000;
+    const fps = dt > 0 ? (hudFrames - hudLastFrames) / dt : 0;
+    hudLastTime = now;
+    hudLastFrames = hudFrames;
+    const pr = world.renderer.getPixelRatio();
+    hudEl.textContent = `${fps.toFixed(0)} fps · ${world.tier} · PR ${pr.toFixed(2)} · ${world.renderer.domElement.width}×${world.renderer.domElement.height}`;
+  }, 500);
+}
+
 let last = performance.now();
 function frame(now) {
   // 先排下一帧：即使某一帧出错，画面循环也不会停住
   requestAnimationFrame(frame);
+  if (showFpsHud) hudFrames++;
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
   const b = breath.update(clock());
