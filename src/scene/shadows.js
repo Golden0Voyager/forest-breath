@@ -10,24 +10,6 @@ export const SHADOW_MAP_SIZE = 2048;
 export const SHADOW_RADIUS = 34;
 export const SHADOW_CENTER = [0, 4, 0];
 
-export const WHITE_RGBA = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, THREE.RGBAFormat);
-WHITE_RGBA.needsUpdate = true;
-
-// 24 位深度打包：把 [0,1] 深度分散到 RGBA 四个 8 位通道，避免深度缓冲精度不足与兼容性限制
-export const PACK_DEPTH_GLSL = /* glsl */ `
-vec4 packDepth(float depth) {
-  vec4 enc = fract(clamp(depth, 0.0, 0.999999) * vec4(1.0, 255.0, 65025.0, 16581375.0));
-  enc -= enc.yzww * vec4(1.0 / 255.0, 1.0 / 255.0, 1.0 / 255.0, 0.0);
-  return enc;
-}
-`;
-
-export const UNPACK_DEPTH_GLSL = /* glsl */ `
-float unpackDepth(vec4 c) {
-  return dot(c, vec4(1.0, 1.0 / 255.0, 1.0 / 65025.0, 1.0 / 16581375.0));
-}
-`;
-
 export function makeShadowCamera(sunDir, center = SHADOW_CENTER, radius = SHADOW_RADIUS) {
   const sd = new THREE.Vector3(
     Array.isArray(sunDir) ? sunDir[0] : sunDir.x,
