@@ -124,3 +124,14 @@ test('树皮、地面细节与叶法线强度 uniform 齐全', () => {
   }
   assert.ok(m.grass.vertexShader.includes('attribute vec4 aParams;'));
 });
+
+test('主视图叶/簇卡/飘叶采用导数先行 mip 补偿 alpha-test 且与阴影材质公式一致（保针尖细毛刺）', () => {
+  for (const k of ['leaf', 'cluster', 'falling']) {
+    const fs = m[k].fragmentShader;
+    assert.ok(fs.includes('uMipAlphaBoost') && fs.includes('uAlphaTest'), `${k} 缺少 mip 补偿 alpha 参数`);
+    assert.ok(!fs.includes('gl_FragCoord'), `${k} 主视图不使用屏幕哈希颗粒`);
+    const iDx = fs.indexOf('dFdx('), iDiscard = fs.indexOf('discard;');
+    assert.ok(iDx >= 0 && iDiscard > iDx, `${k} dFdx/dFdy 导数必须在 discard 之前计算`);
+  }
+  assert.ok(m.shadowLeaf.fragmentShader.includes('uMipAlphaBoost') && m.shadowLeaf.fragmentShader.includes('uAlphaTest'));
+});
