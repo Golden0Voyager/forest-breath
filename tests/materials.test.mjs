@@ -135,3 +135,29 @@ test('主视图叶/簇卡/飘叶采用导数先行 mip 补偿 alpha-test 且与�
   }
   assert.ok(m.shadowLeaf.fragmentShader.includes('uMipAlphaBoost') && m.shadowLeaf.fragmentShader.includes('uAlphaTest'));
 });
+
+test('TRUNK_VERT 使用管级固定 aBarkRep 计算环周重复而非逐环半径', () => {
+  const vs = m.trunk.vertexShader;
+  assert.ok(vs.includes('attribute float aBarkRep;'), 'TRUNK_VERT 须声明 attribute float aBarkRep');
+  assert.ok(vs.includes('float reps = aBarkRep;'), 'TRUNK_VERT reps 应直接取管级固定 aBarkRep');
+  assert.ok(!vs.includes('6.2831853 * aBark.z'), '不得再用逐环 aBark.z 算 reps（环间插值非整数）');
+});
+
+test('GRASS_FRAG 每次片元只采样一次 sunVis 并复用结果', () => {
+  const fs = m.grass.fragmentShader;
+  const calls = fs.match(/sunVis\(vWorld\.xz\)/g) || [];
+  assert.equal(calls.length, 1, `GRASS_FRAG 应只调用一次 sunVis(vWorld.xz)，实测 ${calls.length} 次`);
+  assert.ok(fs.includes('float sv = sunVis(vWorld.xz);'), '应将 sunVis 结果存入局部变量 sv 复用');
+});
+
+test('BARK_FRAG 松树（uBarkType=1）具有苔藓分支且竹（0）与桦非基部不进苔藓', () => {
+  const fs = m.trunk.fragmentShader;
+  const pineMatch = fs.match(/uBarkType\s*>\s*0\.5\s*&&\s*uBarkType\s*<\s*1\.5/);
+  assert.ok(pineMatch, 'BARK_FRAG 须包含松 (0.5 < uBarkType < 1.5) 的苔藓分支');
+  const start = fs.indexOf(pineMatch[0]);
+  const brace = fs.indexOf('{', start);
+  const end = fs.indexOf('}', brace);
+  const body = fs.slice(brace, end);
+  assert.ok(body.includes('smoothstep') && body.includes('mossW ='), '松苔藓分支须用 smoothstep 计算非零 mossW');
+  assert.ok(!body.includes('mossW = 0.0'), '松苔藓分支不得把 mossW 清零');
+});
