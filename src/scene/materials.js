@@ -443,29 +443,42 @@ varying vec3 vNormal;
 void main() {
   vec2 p = vWorld.xz;
   float t = uTime;
-  vec2 q = vec2(p.x * 1.3, p.y * 0.9 + t * 0.55);
-  float n1 = texture2D(uNoiseTex, q * 0.16).r;
-  float n2 = texture2D(uNoiseTex, q * 0.37 + vec2(t * 0.02, -t * 0.035)).g;
-  vec3 N = normalize(vec3((n1 - 0.5) * 0.7, 1.0, (n2 - 0.5) * 0.7));
+  // 各向异性顺流细波纹：横向频率高于顺流方向并顺流推进，波面坡度克制（避免大倾角噪声面翻出团状亮地平线斑）
+  vec2 q1 = vec2(p.x * 3.4, p.y * 1.15 + t * 0.85);
+  vec2 q2 = vec2(p.x * 6.2 + t * 0.15, p.y * 2.4 + t * 1.5);
+  float n1 = texture2D(uNoiseTex, q1 * 0.22).r;
+  float n2 = texture2D(uNoiseTex, q2 * 0.19 + vec2(0.37, -t * 0.04)).g;
+  float n3 = texture2D(uNoiseTex, vec2(p.x * 0.6, p.y * 0.35 + t * 0.12)).b;
+  vec3 N = normalize(vec3((n1 - 0.5) * 0.34 + (n2 - 0.5) * 0.16, 1.0, (n2 - 0.5) * 0.24));
   vec3 V = normalize(cameraPosition - vWorld);
-  float ndv = max(dot(N, V), 0.0);
+  float ndv = clamp(dot(N, V), 0.0, 1.0);
   float om = 1.0 - ndv;
-  float fres = 0.04 + 0.96 * om * om * om * om;
+  float om2 = om * om;
+  float fres = 0.03 + 0.72 * om2 * om2 * om;
   vec3 R = reflect(-V, N);
-  vec3 skyRef = mix(uHorizon, uZenith, pow(max(R.y, 0.0), 0.6));
-  skyRef = mix(uFogColor * 0.42, skyRef, smoothstep(0.12, 0.5, R.y));
-  vec3 col = mix(uWaterDeep, skyRef, fres);
+  float rup = max(R.y, 0.0);
+  vec3 skyRef = mix(uHorizon, uZenith, pow(rup, 0.75));
+  // 林间溪流反射：低仰角主要映两岸树荫，高仰角经枝叶缝隙见到天光
+  float canopyBreak = (n3 - 0.5) * 0.22 + (n1 - 0.5) * 0.1;
+  float skyOpen = smoothstep(0.26, 0.68, rup + canopyBreak);
+  vec3 canopyRef = mix(uWaterDeep * 1.65, uSunColor * 0.12 + uWaterDeep * 1.8, n1 * 0.5);
+  vec3 envRef = mix(canopyRef, skyRef, skyOpen);
+  vec3 waterBase = mix(uWaterDeep * 0.85, uWaterDeep * 1.35, n3);
+  vec3 col = mix(waterBase, envRef, clamp(fres * 1.35, 0.0, 0.95));
+  // 太阳高光：集中到波面对准半角的细碎闪点（^256 主闪 + 少量 ^64 柔光），不产生白色浮斑
   float rs = max(dot(R, uSunDir), 0.0);
   float rs2 = rs * rs;
   float rs16 = rs2 * rs2 * rs2 * rs2 * rs2 * rs2 * rs2 * rs2;
-  float glint = rs16 * rs16 * rs16 * rs16;
-  col += uSunColor * glint * 1.05 * sunShadow(vWorld);
+  float rs32 = rs16 * rs16;
+  float rs64 = rs32 * rs32;
+  float rs256 = rs64 * rs64 * rs64 * rs64;
+  col += uSunColor * (rs256 * 1.8 + rs64 * 0.18) * sunShadow(vWorld);
   if (uRain > 0.01) {
     float rp = (ripple(p * 2.2, t) + ripple(p * 3.7 + 5.1, t * 1.2)) * uRain;
-    col += uSkyColor * rp * 0.5;
+    col += uSkyColor * rp * 0.32;
   }
   float d = abs(p.x - creekX(p.y));
-  float alpha = 1.0 - smoothstep(1.4, 2.15, d + (n1 - 0.5) * 0.5);
+  float alpha = 1.0 - smoothstep(1.45, 2.2, d + (n1 - 0.5) * 0.35);
   col = applyFog(col, vWorld);
   gl_FragColor = vec4(col, alpha);
   ${OUTPUT}
