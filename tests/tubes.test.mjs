@@ -107,3 +107,29 @@ test('bark 属性为 [seed, flare, radius, culm] 四分量且 radius 等于含�
   const base2 = 4 * 8;
   for (let k = 0; k < 5; k++) assert.equal(buf.bark[(base2 + k) * 4 + 3], 1, '默认 culm 应为 1');
 });
+
+test('树皮环周重复数 barkRep 每根管固定整数，与管间/环间半径变化无关（防环间非整数 UV 接缝）', () => {
+  const out = createTubeBuffers();
+  const n1 = 9, radial = 5;
+  const pts1 = [];
+  for (let i = 0; i < n1; i++) pts1.push([0, i * 0.5, 0]);
+  emitTube(out, pts1, 0.32, 0.06, { tree: [0, 0, 0, 10], seed: 0.2, culm: 1 }, { radial, rootFlare: 0.9 });
+  const firstTubeVerts = n1 * (radial + 1);
+  const pts2 = [];
+  for (let i = 0; i < 6; i++) pts2.push([2, i * 0.4, 0]);
+  emitTube(out, pts2, 0.11, 0.03, { tree: [2, 0, 0, 6], seed: 0.7, culm: 0 }, { radial: 4, rootFlare: 0.5 });
+  const f = finishTubeBuffers(out);
+
+  assert.ok(f.barkRep instanceof Float32Array, 'finishTubeBuffers 须导出 barkRep Float32Array');
+  assert.equal(f.barkRep.length, f.position.length / 3, 'barkRep 每顶点一个值');
+  for (const v of f.barkRep) assert.ok(Number.isInteger(v) && v >= 1, `barkRep 须为 >=1 整数，实测 ${v}`);
+
+  // 第一根管所有环（含接缝列）共享同一 reps，即使环半径从 0.32*(1+0.9) 收到 0.06 变化巨大
+  const rep1 = f.barkRep[0];
+  for (let i = 0; i < firstTubeVerts; i++) assert.equal(f.barkRep[i], rep1, `第 ${i} 个顶点 barkRep 与本管不一致（环间会插出非整数 UV）`);
+  assert.equal(rep1, Math.max(1, Math.floor((2 * Math.PI * 0.32) / 0.55 + 0.5)));
+
+  const rep2 = f.barkRep[firstTubeVerts];
+  for (let i = firstTubeVerts; i < f.barkRep.length; i++) assert.equal(f.barkRep[i], rep2, '第二根管内部 barkRep 应恒定');
+  assert.equal(rep2, Math.max(1, Math.floor((2 * Math.PI * 0.11) / 0.55 + 0.5)));
+});
