@@ -643,12 +643,17 @@ export class World {
     const ctex = clusterTexture(vis.species, size);
     const leafAlpha = 0.36;
     const clusterAlpha = 0.38;
-    const mipBoost = vis.species === 'pine' ? 0.16 : 0.12;
+    // 轻量 mip alpha 补偿（0.06）防远距针叶轻微缩光，配合疏朗喷雾避免缝隙被胀死成圆团
+    const mipBoost = 0.06;
     M.leaf.uniforms.uLeaf.value = tex;
     M.leaf.uniforms.uAspect.value = S.leaf.aspect;
     M.leaf.uniforms.uTexSize.value = size;
     M.leaf.uniforms.uAlphaTest.value = leafAlpha;
     M.leaf.uniforms.uMipAlphaBoost.value = mipBoost;
+    // 叶面光泽按树种与雨湿环境区分：松针雨润光泽最明显，阔叶/竹次之
+    const sheen = ({ pine: 0.3, bamboo: 0.32, birch: 0.28, maple: 0.26, broadleaf: 0.28 })[vis.species] ?? 0.24;
+    M.cluster.uniforms.uSheen.value = sheen;
+    M.leaf.uniforms.uSheen.value = sheen * 0.85;
     M.cluster.uniforms.uLeaf.value = ctex;
     M.cluster.uniforms.uTexSize.value = size;
     M.cluster.uniforms.uAlphaTest.value = clusterAlpha;
