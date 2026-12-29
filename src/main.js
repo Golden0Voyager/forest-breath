@@ -127,6 +127,7 @@ function switchScene(id) {
 function togglePlay() {
   if (!started || ending) return;
   paused = !paused;
+  if (world) world.paused = paused;
   if (paused) {
     pausedAt = performance.now();
     engine.pause();
@@ -178,6 +179,7 @@ function restart(withTimer) {
   ui.hideEnd();
   ending = false;
   paused = false;
+  if (world) world.paused = false;
   ui.setPlaying(true);
   engine.fadeTo(1, 6);
   world.fadeIn(6);
