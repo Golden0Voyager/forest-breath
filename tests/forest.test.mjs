@@ -2,14 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildForest, SPECIES, crownAO, lodTier, pointAtArcLength, bambooBranchBases } from '../src/scene/forest.js';
 import { creekX } from '../src/scene/terrain.js';
+import { SCENES } from '../src/config/scenes.js';
 import { CARD_ASPECT, clusterSpec } from '../src/scene/leafspec.js';
 
 const ALL = Object.keys(SPECIES);
 const finite = (arr) => { for (const v of arr) assert.ok(Number.isFinite(v), `存在非有限数值 ${v}`); };
 
 const TRUNK_BUDGET = { pine: 95000, bamboo: 62000, maple: 34000, birch: 36000, broadleaf: 43000 };
-const CLUSTER_BUDGET = { maple: 12300, pine: 18500, bamboo: 18000, birch: 24200, broadleaf: 14000 };
-const MEDIUM_CLUSTER_CAP = { maple: 7500, pine: 8000, bamboo: 11800, birch: 10500, broadleaf: 10200 };
+const CLUSTER_BUDGET = { maple: 11200, pine: 17000, bamboo: 16000, birch: 21500, broadleaf: 12500 };
+const MEDIUM_CLUSTER_CAP = { maple: 6800, pine: 7000, bamboo: 10800, birch: 9500, broadleaf: 9100 };
 // 来自修订后 spec 的字面量（不引用源码导出对象做自证分母）：
 const LITERAL_MEAN_SPAN = { maple: 0.14184, birch: 0.06579, bamboo: 0.03137, broadleaf: 0.07975, pine: 0.09138 };
 const LITERAL_TARGET_SPAN = { maple: 0.14, birch: 0.042, bamboo: 0.022, broadleaf: 0.08, pine: 0.088 };
@@ -306,5 +307,36 @@ test('松地面落叶用独立 litterQuadW 物理尺寸（针束斑 13–20cm �
     const flex = lit.params[i * 4 + 3];
     assert.ok(size >= 0.13 && size <= 0.2, `松地面落叶 size=${size.toFixed(3)} 不在 [0.13, 0.20]m 内`);
     assert.equal(flex, 0, '地面落叶 flex 必须恒为 0（不参与风摆/实时阴影）');
+  }
+});
+
+test('清透空灵叶色范围覆盖五种树种', () => {
+  const expected = {
+    bamboo: { hue: [78, 110], sat: [0.36, 0.56], lit: [0.34, 0.5] },
+    pine: { hue: [128, 154], sat: [0.28, 0.44], lit: [0.26, 0.38] },
+    maple: { hue: [8, 50], sat: [0.68, 0.84], lit: [0.46, 0.6] },
+    birch: { hue: [56, 84], sat: [0.52, 0.72], lit: [0.48, 0.62] },
+    broadleaf: { hue: [104, 142], sat: [0.36, 0.54], lit: [0.24, 0.38] },
+  };
+  for (const [id, leaf] of Object.entries(expected)) {
+    assert.deepEqual(SPECIES[id].leaf.hue, leaf.hue, `${id} hue`);
+    assert.deepEqual(SPECIES[id].leaf.sat, leaf.sat, `${id} sat`);
+    assert.deepEqual(SPECIES[id].leaf.lit, leaf.lit, `${id} lit`);
+  }
+});
+
+test('五场景使用清透雾密度、曝光与 bloom 参数', () => {
+  const expected = {
+    bamboo: [0.0175, 0.98, 0.28],
+    pine: [0.024, 1.02, 0.22],
+    maple: [0.0145, 1.02, 0.3],
+    birch: [0.0105, 1.02, 0.24],
+    broadleaf: [0.025, 1.1, 0.5],
+  };
+  for (const sc of SCENES) {
+    const [density, exposure, bloom] = expected[sc.id];
+    assert.equal(sc.visual.fog.density, density, `${sc.id} fog density`);
+    assert.equal(sc.visual.exposure, exposure, `${sc.id} exposure`);
+    assert.equal(sc.visual.bloom, bloom, `${sc.id} bloom`);
   }
 });

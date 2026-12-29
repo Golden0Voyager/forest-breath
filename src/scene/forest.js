@@ -15,35 +15,35 @@ export const SPECIES = {
   bamboo: {
     count: 420, minDist: 0.85, clearR: 4.4, creekGap: 2.0, radius: 44, flex: 1.5,
     barkType: 0, bark: ['#6d8c3a', '#9aa84c', '#3b4a22'],
-    leaf: { w: D0_QUAD.bamboo.w, aspect: D0_QUAD.bamboo.aspect, hue: [74, 104], sat: [0.42, 0.62], lit: [0.3, 0.46] },
+    leaf: { w: D0_QUAD.bamboo.w, aspect: D0_QUAD.bamboo.aspect, hue: [78, 110], sat: [0.36, 0.56], lit: [0.34, 0.5] },
     leavesPerCluster: 10, leafFlex: 1.25,
     litter: 0.7, litterHue: [48, 70],
   },
   pine: {
     count: 86, minDist: 3.3, clearR: 6, creekGap: 2.6, radius: 58, flex: 0.6,
     barkType: 1, bark: ['#5b4234', '#8a6a52', '#2a1e18'],
-    leaf: { w: D0_QUAD.pine.w, aspect: D0_QUAD.pine.aspect, hue: [126, 150], sat: [0.32, 0.48], lit: [0.22, 0.34] },
+    leaf: { w: D0_QUAD.pine.w, aspect: D0_QUAD.pine.aspect, hue: [128, 154], sat: [0.28, 0.44], lit: [0.26, 0.38] },
     leavesPerCluster: 7, leafFlex: 0.8, fallQuadW: 0.26,
     litter: 0.5, litterHue: [22, 36], litterS: 0.35, litterL: [0.16, 0.28], litterQuadW: [0.13, 0.2],
   },
   maple: {
     count: 62, minDist: 4.4, clearR: 6.5, creekGap: 2.8, radius: 56, flex: 0.9,
     barkType: 2, bark: ['#4f4038', '#7a675a', '#2c221d'],
-    leaf: { w: D0_QUAD.maple.w, aspect: D0_QUAD.maple.aspect, hue: [4, 48], sat: [0.72, 0.92], lit: [0.42, 0.58] },
+    leaf: { w: D0_QUAD.maple.w, aspect: D0_QUAD.maple.aspect, hue: [8, 50], sat: [0.68, 0.84], lit: [0.46, 0.6] },
     leavesPerCluster: 10, leafFlex: 1,
     litter: 1.0, litterHue: [8, 40],
   },
   birch: {
     count: 78, minDist: 3.0, clearR: 5.5, creekGap: 2.5, radius: 54, flex: 1.2,
     barkType: 3, bark: ['#e9e6dc', '#f6f4ec', '#2b2622'],
-    leaf: { w: D0_QUAD.birch.w, aspect: D0_QUAD.birch.aspect, hue: [52, 82], sat: [0.6, 0.82], lit: [0.45, 0.6] },
+    leaf: { w: D0_QUAD.birch.w, aspect: D0_QUAD.birch.aspect, hue: [56, 84], sat: [0.52, 0.72], lit: [0.48, 0.62] },
     leavesPerCluster: 14, leafFlex: 1.2,
     litter: 0.5, litterHue: [44, 66],
   },
   broadleaf: {
     count: 58, minDist: 4.8, clearR: 7, creekGap: 3.0, radius: 56, flex: 0.8,
     barkType: 4, bark: ['#3d332b', '#5d5044', '#3f5a2e'],
-    leaf: { w: D0_QUAD.broadleaf.w, aspect: D0_QUAD.broadleaf.aspect, hue: [96, 140], sat: [0.4, 0.6], lit: [0.2, 0.34] },
+    leaf: { w: D0_QUAD.broadleaf.w, aspect: D0_QUAD.broadleaf.aspect, hue: [104, 142], sat: [0.36, 0.54], lit: [0.24, 0.38] },
     leavesPerCluster: 10, leafFlex: 1,
     litter: 0.6, litterHue: [50, 90], litterS: 0.45, litterL: [0.14, 0.24],
   },
@@ -358,28 +358,37 @@ function instanceAO(crown, x, y, z, sunOcc) {
   return clamp(crownAO(crown, x, y, z) * 0.55 + sunOcc * 0.45, 0.15, 1);
 }
 
-/** 各树种随受晒度变化的叶色（秋色向阳红、内膛金橙；桦内绿外金；竹内翠外嫩；夏夜月光冷调）。 */
+/** 各树种随受晒度变化的叶色：色相向配置区间收敛、饱和/亮度统一读 S.leaf，向阳加亮（阔叶/松幅度更大）。 */
 function makeColorFn(speciesId, S, hue) {
   return (rng, sunOcc = 0.7) => {
     const so = clamp(sunOcc, 0, 1);
+    let h;
+    let jitter;
     if (speciesId === 'maple') {
-      const h = lerp(40, 11, smooth01((so - 0.25) / 0.63)) + (rng() - 0.5) * 8;
-      return hslToLinear(h, 0.74 + rng() * 0.16, 0.42 + rng() * 0.14);
+      h = lerp(43, 14, smooth01((so - 0.25) / 0.63));
+      jitter = 8;
+    } else if (speciesId === 'birch') {
+      h = lerp(80, 58, so);
+      jitter = 8;
+    } else if (speciesId === 'bamboo') {
+      h = lerp(108, 82, so);
+      jitter = 8;
+    } else if (speciesId === 'broadleaf') {
+      h = lerp(136, 112, so);
+      jitter = 10;
+    } else {
+      h = hue;
+      jitter = 12;
     }
-    if (speciesId === 'birch') {
-      return hslToLinear(lerp(74, 52, so) + (rng() - 0.5) * 8, 0.62 + rng() * 0.18, 0.45 + rng() * 0.14);
-    }
-    if (speciesId === 'bamboo') {
-      return hslToLinear(lerp(102, 78, so) + (rng() - 0.5) * 8, 0.42 + rng() * 0.18, 0.3 + rng() * 0.16);
-    }
-    if (speciesId === 'broadleaf') {
-      const base = hslToLinear(lerp(126, 106, so) + (rng() - 0.5) * 10, 0.42 + rng() * 0.16, lerp(S.leaf.lit[0], S.leaf.lit[1], rng()));
-      const gain = lerp(0.8, 1.12, so);
-      return [base[0] * gain, base[1] * gain, base[2] * gain];
-    }
-    // pine
-    const base = hslToLinear(hue + (rng() - 0.5) * 12, lerp(S.leaf.sat[0], S.leaf.sat[1], rng()), lerp(S.leaf.lit[0], S.leaf.lit[1], rng()));
-    const gain = lerp(0.78, 1.12, so);
+    h += (rng() - 0.5) * jitter;
+    const sat = lerp(S.leaf.sat[0], S.leaf.sat[1], rng());
+    const lit = lerp(S.leaf.lit[0], S.leaf.lit[1], rng());
+    const base = hslToLinear(h, sat, lit);
+    const gain = speciesId === 'broadleaf'
+      ? lerp(0.86, 1.16, so)
+      : speciesId === 'pine'
+        ? lerp(0.82, 1.16, so)
+        : lerp(0.9, 1.1, so);
     return [base[0] * gain, base[1] * gain, base[2] * gain];
   };
 }
@@ -1075,9 +1084,9 @@ function birch(B, rng, S, q, tier, sunL) {
 const BUILDERS = { bamboo, pine, maple, birch, broadleaf };
 
 // 实例数缩放系数（由目标投影叶面积 Σsize²×alphaCov 标定，卡尺寸不变）
-const SPRAY_COUNT_SCALE = { maple: 1.1, pine: 1.05, birch: 2.72, bamboo: 0.85, broadleaf: 1.35 };
+const SPRAY_COUNT_SCALE = { maple: 1.02, pine: 0.88, birch: 2.48, bamboo: 0.78, broadleaf: 1.23 };
 // medium/low（含移动端默认中档）采用独立的保守实例数系数，避免高画质密度外溢到移动端
-const NON_HIGH_SCALE = { maple: 0.85, pine: 0.78, bamboo: 0.58, birch: 1.45, broadleaf: 1.25 };
+const NON_HIGH_SCALE = { maple: 0.8, pine: 0.72, bamboo: 0.55, birch: 1.36, broadleaf: 1.16 };
 
 const LITTER_TREE = { x: 0, y: 0, z: 0, h: 1000 };
 
