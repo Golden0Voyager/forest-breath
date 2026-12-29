@@ -32,3 +32,20 @@ test('非均匀地面网格：高度贴合 groundY、法线朝上、面数远低
   const dxEdge = Math.abs(xAt(0) - xAt(1));
   assert.ok(dxEdge > dxCenter * 8, '外圈网格间距应明显大于中心间距（非均匀加密）');
 });
+
+test('水面几何 waterGeometryData 带单位朝上法线 (0,1,0) 且高度/UV/索引自洽', async () => {
+  const { waterGeometryData, WATER_LEVEL } = await import('../src/scene/terrain.js');
+  assert.equal(typeof waterGeometryData, 'function', 'terrain.js 须导出纯函数 waterGeometryData');
+  const g = waterGeometryData();
+  const nVerts = g.position.length / 3;
+  assert.ok(nVerts > 100, '水面顶点数合理');
+  assert.equal(g.normal.length, g.position.length, 'normal 长度须与 position 相等');
+  assert.equal(g.uv.length / 2, nVerts, 'uv 数量须等于顶点数');
+  for (let i = 0; i < nVerts; i++) {
+    assert.equal(g.normal[i * 3], 0);
+    assert.equal(g.normal[i * 3 + 1], 1);
+    assert.equal(g.normal[i * 3 + 2], 0);
+    assert.ok(Math.abs(g.position[i * 3 + 1] - WATER_LEVEL) < 1e-9, '水面顶点高度须等于 WATER_LEVEL');
+  }
+  for (let i = 0; i < g.index.length; i++) assert.ok(g.index[i] >= 0 && g.index[i] < nVerts, '索引不得越界');
+});
