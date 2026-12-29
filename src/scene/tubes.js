@@ -9,7 +9,7 @@ const smooth01 = (x) => {
 };
 
 export function createTubeBuffers() {
-  return { position: [], normal: [], uv: [], tree: [], bark: [], flow: [], index: [] };
+  return { position: [], normal: [], uv: [], tree: [], bark: [], barkRep: [], flow: [], index: [] };
 }
 
 export function bezier3(a, c, b, n) {
@@ -67,6 +67,9 @@ export function emitTube(out, points, r0, r1, meta, opts = {}) {
   const base = out.position.length / 3;
   const [tx, ty, tz, th] = meta.tree;
   const flare = meta.flare ?? 0;
+  // 环周整数重复次数按本管基准半径 r0 只算一次并供所有环共用：杜绝逐环半径变化导致环间插出非整数 reps 的 UV 接缝
+  const barkTileW = opts.barkTileW ?? 0.55;
+  const barkRep = Math.max(1, Math.floor((TAU * r0) / barkTileW + 0.5));
 
   for (let i = 0; i < n; i++) {
     const T = tangents[i];
@@ -96,6 +99,7 @@ export function emitTube(out, points, r0, r1, meta, opts = {}) {
       out.uv.push(k / radial, s[i]);
       out.tree.push(tx, ty, tz, th);
       out.bark.push(meta.seed ?? 0, flare, radius, meta.culm ?? 1);
+      out.barkRep.push(barkRep);
       // flow.y 只表示距树根（地面）的权重：枝条根节不该压暗，仅树根 2.5m 内做 AO
       const trunkRootW = 1 - smooth01((p[1] - ty) / 2.5);
       out.flow.push(t, trunkRootW);
@@ -122,6 +126,7 @@ export function finishTubeBuffers(out) {
     uv: new Float32Array(out.uv),
     tree: new Float32Array(out.tree),
     bark: new Float32Array(out.bark),
+    barkRep: new Float32Array(out.barkRep),
     flow: new Float32Array(out.flow),
     index: new Uint32Array(out.index),
     count,
