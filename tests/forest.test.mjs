@@ -8,11 +8,11 @@ const ALL = Object.keys(SPECIES);
 const finite = (arr) => { for (const v of arr) assert.ok(Number.isFinite(v), `存在非有限数值 ${v}`); };
 
 const TRUNK_BUDGET = { pine: 95000, bamboo: 62000, maple: 34000, birch: 36000, broadleaf: 43000 };
-const CLUSTER_BUDGET = { maple: 15500, pine: 19500, bamboo: 21000, birch: 22500, broadleaf: 17000 };
-const MEDIUM_CLUSTER_CAP = { maple: 8000, pine: 8000, bamboo: 12500, birch: 10000, broadleaf: 11500 };
+const CLUSTER_BUDGET = { maple: 12300, pine: 18500, bamboo: 18000, birch: 24200, broadleaf: 14000 };
+const MEDIUM_CLUSTER_CAP = { maple: 7500, pine: 8000, bamboo: 11800, birch: 10500, broadleaf: 10200 };
 // 来自修订后 spec 的字面量（不引用源码导出对象做自证分母）：
-const LITERAL_MEAN_SPAN = { maple: 0.161, birch: 0.0623, bamboo: 0.029, broadleaf: 0.0852, pine: 0.0956 };
-const LITERAL_TARGET_SPAN = { maple: 0.14, birch: 0.042, bamboo: 0.022, broadleaf: 0.08, pine: 0.085 };
+const LITERAL_MEAN_SPAN = { maple: 0.14184, birch: 0.06579, bamboo: 0.03137, broadleaf: 0.07975, pine: 0.09138 };
+const LITERAL_TARGET_SPAN = { maple: 0.14, birch: 0.042, bamboo: 0.022, broadleaf: 0.08, pine: 0.088 };
 const LEAF_BUDGET = { maple: 8000, pine: 0, bamboo: 15000, birch: 12000, broadleaf: 8000 };
 
 test('lodTier 按距离分三档', () => {
@@ -142,7 +142,7 @@ for (const id of ALL) {
     }
 
     // meanSpan 与源码规格偏差必须在微小容差内（否则说明布局 span 被改动，须先同步 spec 与测试字面量）
-    assert.ok(Math.abs(spec.meanSpan - LITERAL_MEAN_SPAN[id]) < 0.004, `${id} meanSpan=${spec.meanSpan} 偏离 spec 字面量 ${LITERAL_MEAN_SPAN[id]}`);
+    assert.ok(Math.abs(spec.meanSpan - LITERAL_MEAN_SPAN[id]) < 0.002, `${id} meanSpan=${spec.meanSpan} 偏离 spec 字面量 ${LITERAL_MEAN_SPAN[id]}`);
     const meanSpanLit = LITERAL_MEAN_SPAN[id];
     const targetSpanLit = LITERAL_TARGET_SPAN[id];
 
@@ -205,5 +205,93 @@ test('竹侧枝 culmFlag=0 而竹秆为 1；非竹树种全为 1', () => {
   for (const id of ['pine', 'maple', 'birch', 'broadleaf']) {
     const bark = buildForest(id, 1, false, 'high').trunks.bark;
     for (let i = 3; i < bark.length; i += 4) assert.equal(bark[i], 1, `${id} culmFlag 应全为 1`);
+  }
+});
+
+test('emitCardsDense 沿细枝线段均匀铺卡：锚点负载均衡、无水平悬空环、无线段内堆叠', async () => {
+  const { emitCardsDense } = await import('../src/scene/forest.js');
+  assert.equal(typeof emitCardsDense, 'function', 'emitCardsDense 须导出以便纯 Node 验证');
+  const emitted = [];
+  const B = {
+    cardAspect: 1,
+    countScale: 1,
+    cluster(x, y, z, nx, ny, nz, ax, ay, az, size, aspect, phase, ao, col, tree, kind) {
+      emitted.push({ x, y, z, size, kind });
+    },
+  };
+  // 40 条互不重叠的真实细枝段（随机朝向），每条段长 0.6m
+  let seed = 12345;
+  const rand = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
+  const sites = [];
+  for (let i = 0; i < 40; i++) {
+    const cx = (i % 8) * 2.0, cz = Math.floor(i / 8) * 2.0, cy = 5;
+    const a = rand() * Math.PI * 2;
+    const dx = Math.cos(a) * 0.3, dz = Math.sin(a) * 0.3;
+    sites.push({ x: cx, y: cy, z: cz, d: [dx / 0.3, -0.2, dz / 0.3], seg: [cx - dx, cy, cz - dz, cx + dx, cy, cz + dz] });
+  }
+  const crown = { x: 7, y: 6, z: 4, r: 10 };
+  const colorFn = () => [0.2, 0.4, 0.1];
+  const tree = { x: 7, y: 0, z: 4, h: 10 };
+  const targetPerSite = 4;
+  emitCardsDense(B, rand, crown, sites, sites.length * targetPerSite, 0.5, 0, colorFn, tree, 0.15);
+
+  assert.equal(emitted.length, sites.length * targetPerSite);
+  // 按到各线段距离归属源锚点
+  const distToSeg = (x, y, z, sg) => {
+    const ax = sg[3] - sg[0], ay = sg[4] - sg[1], az = sg[5] - sg[2];
+    const l2 = ax * ax + ay * ay + az * az || 1e-12;
+    const u = Math.max(0, Math.min(1, ((x - sg[0]) * ax + (y - sg[1]) * ay + (z - sg[2]) * az) / l2));
+    return { d: Math.hypot(x - (sg[0] + ax * u), y - (sg[1] + ay * u), z - (sg[2] + az * u)), u };
+  };
+  const perSite = Array.from({ length: sites.length }, () => []);
+  let maxDist = 0;
+  for (const c of emitted) {
+    let best = -1, bestD = Infinity, bestU = 0;
+    for (let i = 0; i < sites.length; i++) {
+      const r = distToSeg(c.x, c.y, c.z, sites[i].seg);
+      if (r.d < bestD) { bestD = r.d; best = i; bestU = r.u; }
+    }
+    maxDist = Math.max(maxDist, bestD);
+    perSite[best].push(bestU);
+  }
+  const counts = perSite.map((a) => a.length);
+  assert.ok(Math.min(...counts) >= targetPerSite - 1 && Math.max(...counts) <= targetPerSite + 1,
+    `各锚点分卡不均（出现空枝或局部堆叠）: min=${Math.min(...counts)} max=${Math.max(...counts)}`);
+  assert.ok(maxDist <= 0.12, `卡片偏离细枝线段过远 maxDist=${maxDist.toFixed(3)}m（不得甩到 0.3m 外的水平环上）`);
+  // 同一锚点的多张卡必须沿线段展开而非挤在一点
+  for (let i = 0; i < perSite.length; i++) {
+    const us = perSite[i];
+    if (us.length < 3) continue;
+    const spanU = Math.max(...us) - Math.min(...us);
+    assert.ok(spanU >= 0.45, `锚点 ${i} 的 ${us.length} 张卡挤在线段局部（u 跨度仅 ${spanU.toFixed(2)}）`);
+  }
+});
+
+test('簇卡叶尖世界朝向物理正确：桦/竹叶尖朝下，枫/松/阔叶叶尖不朝下翻转', () => {
+  const vNorm = (x, y, z) => { const l = Math.hypot(x, y, z) || 1; return [x / l, y / l, z / l]; };
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const tipYBounds = {
+    birch: [-Infinity, -0.25],
+    bamboo: [-Infinity, -0.2],
+    maple: [-0.12, Infinity],
+    pine: [-0.12, Infinity],
+    broadleaf: [-0.12, Infinity],
+  };
+  for (const [id, [lo, hi]] of Object.entries(tipYBounds)) {
+    const d = buildForest(id, 1, false, 'high');
+    const sp = clusterSpec(id);
+    let sumTipY = 0;
+    for (let i = 0; i < d.clusters.count; i++) {
+      const ax = vNorm(d.clusters.axis[i * 3], d.clusters.axis[i * 3 + 1], d.clusters.axis[i * 3 + 2]);
+      const n = vNorm(d.clusters.normal[i * 3], d.clusters.normal[i * 3 + 1], d.clusters.normal[i * 3 + 2]);
+      const dn = ax[0] * n[0] + ax[1] * n[1] + ax[2] * n[2];
+      const b = vNorm(ax[0] - n[0] * dn, ax[1] - n[1] * dn, ax[2] - n[2] * dn);
+      const t = cross(b, n);
+      let vy = 0;
+      for (const l of sp.leaves) vy += t[1] * Math.sin(l.rot) + b[1] * Math.cos(l.rot);
+      sumTipY += vy / sp.leaves.length;
+    }
+    const meanTipY = sumTipY / d.clusters.count;
+    assert.ok(meanTipY > lo && meanTipY < hi, `${id} 簇卡平均叶尖世界 y=${meanTipY.toFixed(3)} 不在 (${lo}, ${hi}) 内`);
   }
 });
