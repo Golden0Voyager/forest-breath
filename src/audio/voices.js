@@ -186,43 +186,66 @@ export function frogCroak(eng, t, pos, rng) {
   eng.emit('frog', { t, pos });
 }
 
+/** 颂钵音色：非谐泛音列、柔和木质起音与各分音的衰减时间。 */
+export const BOWL_VOICE = Object.freeze({
+  ratios: Object.freeze([1, 2.01, 3.9, 5.8]),
+  amps: Object.freeze([1, 0.38, 0.16, 0.055]),
+  decays: Object.freeze([16, 11, 6.5, 3.2]),
+  level: 0.085,
+  attack: 0.026,
+  beat: 0.18,
+  strikeFrequency: 1250,
+  strikeQ: 0.75,
+  strikeLevel: 0.025,
+  strikeAttack: 0.006,
+  strikeDecay: 0.075,
+});
+
+/** 由基频生成四组成对拍频的泛音计划；频率、增益与衰减均为有限正值。 */
+export function bowlFrequencyPlan(f0) {
+  const base = clamp(f0, 60, 800);
+  return BOWL_VOICE.ratios.map((ratio, i) => ({
+    frequencies: [-1, 1].map((det) => base * ratio + det * BOWL_VOICE.beat * (1 + i * 0.5)),
+    gain: BOWL_VOICE.amps[i] * BOWL_VOICE.level,
+    decay: BOWL_VOICE.decays[i],
+  }));
+}
+
 /** 颂钵：非谐泛音 + 成对拍频，悠长衰减。 */
 export function bowlStrike(eng, t, pos, f0, amp = 1) {
   const ctx = eng.ctx;
   const bus = gain(ctx, 1);
   const pan = eng.panner(pos, { model: 'HRTF' });
-  const ratios = [1, 2.71, 5.15, 8.2];
-  const amps = [1, 0.55, 0.28, 0.1];
-  const decays = [13, 8.5, 5, 2.8];
+  const plan = bowlFrequencyPlan(f0);
   const nodes = [bus, pan];
   let longest = null;
-  ratios.forEach((r, i) => {
-    for (const det of [-1, 1]) {
+  plan.forEach((part, i) => {
+    for (const frequency of part.frequencies) {
       const o = ctx.createOscillator();
       o.type = 'sine';
-      o.frequency.value = f0 * r + det * (0.25 + 0.3 * i);
+      o.frequency.value = frequency;
       const g = gain(ctx, 0);
-      const a = amps[i] * 0.09 * amp;
+      const a = part.gain * amp;
       g.gain.setValueAtTime(0, t);
-      g.gain.linearRampToValueAtTime(a, t + 0.012 + i * 0.004);
-      g.gain.setTargetAtTime(0, t + 0.05, decays[i] / 6.9);
+      g.gain.linearRampToValueAtTime(a, t + BOWL_VOICE.attack + i * 0.006);
+      g.gain.setTargetAtTime(0, t + 0.08, part.decay / 6.9);
       o.connect(g).connect(bus);
       o.start(t);
-      o.stop(t + decays[i] * 1.2 + 0.5);
+      o.stop(t + part.decay * 1.2 + 0.5);
+      if (!longest || part.decay > longest.decay) longest = { node: o, decay: part.decay };
       nodes.push(g);
-      if (!longest || decays[i] > longest.decay) longest = { node: o, decay: decays[i] };
     }
   });
   // 敲击瞬间的"叮"
   const src = ctx.createBufferSource();
   src.buffer = eng.buffers.whiteA;
-  const bp = biquad(ctx, 'bandpass', 2200, 1.2);
+  const bp = biquad(ctx, 'bandpass', BOWL_VOICE.strikeFrequency, BOWL_VOICE.strikeQ);
   const sg = gain(ctx, 0);
   sg.gain.setValueAtTime(0, t);
-  sg.gain.linearRampToValueAtTime(0.06 * amp, t + 0.002);
-  sg.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
+  sg.gain.linearRampToValueAtTime(BOWL_VOICE.strikeLevel * amp, t + BOWL_VOICE.strikeAttack);
+  sg.gain.exponentialRampToValueAtTime(0.0001, t + BOWL_VOICE.strikeDecay);
   src.connect(bp).connect(sg).connect(bus);
-  src.start(t, 0.5, 0.08);
+  src.start(t, 0.5, BOWL_VOICE.strikeDecay + 0.02);
   nodes.push(bp, sg);
   bus.connect(pan).connect(eng.bus.bowl);
   cleanup(longest.node, nodes);

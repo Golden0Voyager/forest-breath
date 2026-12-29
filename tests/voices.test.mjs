@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { bowlStrike } from '../src/audio/voices.js';
+import { BOWL_VOICE, bowlFrequencyPlan, bowlStrike } from '../src/audio/voices.js';
 
 function mockAudio() {
   const sources = [];
@@ -56,4 +56,30 @@ test('噪声起音结束不得断开颂钵总线，最长泛音结束后才清�
   assert.equal(bus.disconnected, false, '80ms 噪声结束不得切断泛音');
   oscillators[0].onended?.();
   assert.equal(bus.disconnected, true, '最长基频结束后释放共享节点');
+});
+
+test('清透颂钵使用柔和起音、低电平高阶泛音与长基频衰减', () => {
+  assert.deepEqual(BOWL_VOICE.ratios, [1, 2.01, 3.9, 5.8]);
+  assert.deepEqual(BOWL_VOICE.amps, [1, 0.38, 0.16, 0.055]);
+  assert.equal(BOWL_VOICE.attack, 0.026);
+  assert.equal(BOWL_VOICE.strikeFrequency, 1250);
+  assert.equal(BOWL_VOICE.strikeLevel, 0.025);
+  assert.ok(BOWL_VOICE.decays[0] >= 16);
+  assert.ok(BOWL_VOICE.strikeFrequency < 2200);
+  assert.ok(BOWL_VOICE.strikeLevel < 0.06);
+});
+
+test('bowlFrequencyPlan 对全部场景音高返回有限、递减的泛音计划', () => {
+  for (const f0 of [60, 164.81, 220, 293.66, 800]) {
+    const plan = bowlFrequencyPlan(f0);
+    assert.equal(plan.length, 4);
+    for (const part of plan) {
+      assert.equal(part.frequencies.length, 2);
+      for (const f of part.frequencies) assert.ok(Number.isFinite(f) && f > 0);
+      assert.ok(Number.isFinite(part.gain) && part.gain > 0);
+      assert.ok(Number.isFinite(part.decay) && part.decay > 0);
+    }
+    assert.ok(plan[0].gain > plan[3].gain);
+    assert.ok(plan[0].decay > plan[3].decay);
+  }
 });
