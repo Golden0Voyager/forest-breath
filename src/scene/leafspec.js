@@ -27,9 +27,11 @@ const TARGET_D0_BLADE_W = {
   broadleaf: [0.075, 0.105],
 };
 
-const TARGET_SPAN = { maple: 0.14, birch: 0.042, bamboo: 0.022, broadleaf: 0.08, pine: 0.085 };
-const SPAN_RANGE = { maple: [0.145, 0.175], birch: [0.056, 0.068], bamboo: [0.026, 0.032], broadleaf: [0.08, 0.09], pine: [0.088, 0.104] };
-const SPRAY_BLADE_RATIO = { maple: [0.92, 1.0], birch: [1.45, 1.6], bamboo: [5.9, 6.9], broadleaf: [1.6, 1.8], pine: [1.3, 1.5] };
+const TARGET_SPAN = { maple: 0.14, birch: 0.042, bamboo: 0.022, broadleaf: 0.08, pine: 0.088 };
+const SPAN_RANGE = { maple: [0.145, 0.175], birch: [0.056, 0.068], bamboo: [0.026, 0.032], broadleaf: [0.08, 0.09], pine: [0.105, 0.125] };
+const SPRAY_BLADE_RATIO = { maple: [0.92, 1.0], birch: [1.45, 1.6], bamboo: [5.9, 6.9], broadleaf: [1.6, 1.8], pine: [1.95, 2.25] };
+// 细枝锚点横向展布收窄系数：让喷雾原始枝框纵横比贴合卡窗（高度铺满而不压成横向扁片），叶片自身形状不变
+const SHOOT_SPREAD = { maple: 0.65, birch: 0.5, bamboo: 0.7, pine: 0.68, broadleaf: 0.62 };
 
 function cubic(p0, p1, p2, p3, n) {
   const out = [];
@@ -142,32 +144,28 @@ function rawBamboo() {
 }
 
 function rawPineFascicle() {
-  // 一个针叶束：基部小鞘点发出 5 根略弯渐细针，针为闭合窄多边形（无需描边宽度计算 bbox）
-  const base = [0, -0.38];
+  // 松针束小枝单元：一条细枝轴两侧交替着生 20 根细长微弯松针（针与针留宽空气缝，细长比 >30，绝不焊成掌状阔叶）。
+  // 角度下宽上收：下部针向外横展，上部针朝枝梢斜上合拢，与真实松梢生长形态一致。
   const prims = [];
-  const angles = [-30, -20, -10, 0, 10, 20, 30];
-  for (let i = 0; i < angles.length; i++) {
-    const a = angles[i] * DEG + (i % 2 ? 0.03 : -0.02);
-    const len = 0.78 - Math.abs(angles[i]) * 0.004;
-    const ux = Math.sin(a);
-    const uy = Math.cos(a);
-    const px = -uy;
-    const py = ux;
-    const w0 = 0.052;
-    const left = [
-      [base[0] + px * w0, base[1] + py * w0],
-      [base[0] + ux * len * 0.45 + px * w0 * 0.8, base[1] + uy * len * 0.45 + py * w0 * 0.8],
-      [base[0] + ux * len * 0.85 + px * w0 * 0.35, base[1] + uy * len * 0.85 + py * w0 * 0.35],
-    ];
-    const tip = [base[0] + ux * len, base[1] + uy * len];
-    const rightEdge = [
-      [base[0] + ux * len * 0.85 - px * w0 * 0.35, base[1] + uy * len * 0.85 - py * w0 * 0.35],
-      [base[0] + ux * len * 0.45 - px * w0 * 0.8, base[1] + uy * len * 0.45 - py * w0 * 0.8],
-      [base[0] - px * w0, base[1] - py * w0],
-    ];
-    prims.push(polyline([...left, tip, ...rightEdge], 'body'));
+  const nSide = 10;
+  const yStart = -0.4;
+  const yEnd = 0.12;
+  const makeNeedle = (bx, by, ang, len, w0, bend) => {
+    const ux = Math.sin(ang), uy = Math.cos(ang);
+    const px = -uy, py = ux;
+    const P = (f, off) => [bx + ux * len * f + px * (off + bend * f * f), by + uy * len * f + py * (off + bend * f * f)];
+    return [P(0, w0), P(0.5, w0 * 0.72), P(0.86, w0 * 0.3), P(1, 0), P(0.86, -w0 * 0.3), P(0.5, -w0 * 0.72), P(0, -w0)];
+  };
+  for (const sg of [-1, 1]) {
+    for (let i = 0; i < nSide; i++) {
+      const t = i / (nSide - 1);
+      const y0 = yStart + (yEnd - yStart) * t + (sg > 0 ? 0.025 : 0);
+      const ang = sg * (66 + (34 - 66) * t) * DEG;
+      const len = 0.52 + (0.66 - 0.52) * Math.sin(Math.PI * (0.15 + 0.7 * t));
+      prims.push(polyline(makeNeedle(sg * 0.008, y0, ang, len, 0.011, sg * 0.04), 'body'));
+    }
   }
-  prims.push(polyline([[0, -0.42], [0, -0.32]], 'stem', { width: 0.05 }));
+  prims.push(polyline([[0, -0.43], [0, 0.17]], 'stem', { width: 0.018 }));
   return prims;
 }
 
@@ -253,37 +251,61 @@ function makeLeaf(physicalX, physicalY, rot, span, bladeRatio, rng, depth, aspec
   };
 }
 
-// 统一缩放细枝端点与叶片附着点（同一比例 k 绕原点缩放），精确解线性不等式使所有旋转外接盒与细枝端点都落在窗口内
+// 纯相似变换铺满窗口：先算叶与细枝整体包围盒中心平移到窗口中心，再按同一比例 k 同时缩放位置与 span（保持枝叶相对角度、间距与附着完全不变），
+// 精确解线性约束使所有旋转叶外接盒与细枝端点恰好落在 ±0.494 内，避免原点在根部时缩放把整团压在中下部棉球化。
 function fitSprayToWindow(twigsPhys, leaves, aspect) {
-  let k = 1;
+  const items = [];
   for (const l of leaves) {
-    const c = Math.abs(Math.cos(l.rot));
-    const s = Math.abs(Math.sin(l.rot));
-    const hx = 0.5 * (c * l.span + s * l.span * l.bladeRatio);
-    const hy = (0.5 * (s * l.span + c * l.span * l.bladeRatio)) / aspect;
-    const yWin = l.y; // 窗高分数
-    const xWin = l.x;
-    if (Math.abs(xWin) > 1e-6) k = Math.min(k, (0.494 - hx) / Math.abs(xWin));
-    if (Math.abs(yWin) > 1e-6) k = Math.min(k, (0.494 - hy) / Math.abs(yWin));
+    const c = Math.abs(Math.cos(l.rot)), sn = Math.abs(Math.sin(l.rot));
+    const hx = 0.5 * (c * l.span + sn * l.span * l.bladeRatio);
+    const hy = (0.5 * (sn * l.span + c * l.span * l.bladeRatio)) / aspect;
+    items.push({ x: l.x, y: l.y, rx: hx, ry: hy });
   }
-  for (const t of twigsPhys) {
-    // twig 物理坐标转窗宽/窗高分数
-    const ptsX = [t.x0, t.x1];
-    const ptsY = [t.y0 / aspect, t.y1 / aspect];
-    for (const xv of ptsX) if (Math.abs(xv) > 1e-6) k = Math.min(k, 0.494 / Math.abs(xv));
-    for (const yv of ptsY) if (Math.abs(yv) > 1e-6) k = Math.min(k, 0.494 / Math.abs(yv));
+  const twItems = twigsPhys.map((t) => {
+    const mW = Math.max(0.004, t.w * 0.65);
+    const mY = mW / aspect;
+    return {
+      x0: t.x0, y0: t.y0 / aspect, x1: t.x1, y1: t.y1 / aspect, mX: mW, mY,
+      w: t.w,
+    };
+  });
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (const it of items) {
+    minX = Math.min(minX, it.x - it.rx); maxX = Math.max(maxX, it.x + it.rx);
+    minY = Math.min(minY, it.y - it.ry); maxY = Math.max(maxY, it.y + it.ry);
   }
-  if (k > 1) k = 1;
-  const outTwigs = twigsPhys.map((t) => ({
-    x0: t.x0 * k,
-    y0: (t.y0 * k) / aspect,
-    x1: t.x1 * k,
-    y1: (t.y1 * k) / aspect,
-    w: t.w * k,
-  }));
+  for (const t of twItems) {
+    minX = Math.min(minX, t.x0 - t.mX, t.x1 - t.mX); maxX = Math.max(maxX, t.x0 + t.mX, t.x1 + t.mX);
+    minY = Math.min(minY, t.y0 - t.mY, t.y1 - t.mY); maxY = Math.max(maxY, t.y0 + t.mY, t.y1 + t.mY);
+  }
+  const bcx = (minX + maxX) * 0.5;
+  const bcy = (minY + maxY) * 0.5;
+  let k = 1.25;
+  for (const it of items) {
+    k = Math.min(k, 0.48 / Math.max(1e-6, Math.abs(it.x - bcx) + it.rx));
+    k = Math.min(k, 0.48 / Math.max(1e-6, Math.abs(it.y - bcy) + it.ry));
+  }
+  for (const t of twItems) {
+    k = Math.min(k, 0.48 / Math.max(1e-6, Math.abs(t.x0 - bcx) + t.mX));
+    k = Math.min(k, 0.48 / Math.max(1e-6, Math.abs(t.x1 - bcx) + t.mX));
+    k = Math.min(k, 0.48 / Math.max(1e-6, Math.abs(t.y0 - bcy) + t.mY));
+    k = Math.min(k, 0.48 / Math.max(1e-6, Math.abs(t.y1 - bcy) + t.mY));
+  }
+
+  const outTwigs = twigsPhys.map((t, i) => {
+    const tw = twItems[i];
+    return {
+      x0: (tw.x0 - bcx) * k,
+      y0: (tw.y0 - bcy) * k,
+      x1: (tw.x1 - bcx) * k,
+      y1: (tw.y1 - bcy) * k,
+      w: t.w * k,
+    };
+  });
   for (const l of leaves) {
-    l.x = l.x * k;
-    l.y = l.y * k;
+    l.x = (l.x - bcx) * k;
+    l.y = (l.y - bcy) * k;
+    l.span = l.span * k;
   }
   return outTwigs;
 }
@@ -311,6 +333,7 @@ function finalizeCluster(shape, twigsPhys, leaves, rng) {
 
 function buildSprayGeneric(shape, rng, opts) {
   const aspect = CARD_ASPECT[shape];
+  const spread = SHOOT_SPREAD[shape] ?? 1;
   const [s0, s1] = SPAN_RANGE[shape];
   const [b0, b1] = SPRAY_BLADE_RATIO[shape];
   const span = () => s0 + rng() * (s1 - s0);
@@ -322,19 +345,21 @@ function buildSprayGeneric(shape, rng, opts) {
 
   // opts.shoots: [{ angle (相对竖直 +y 方向角，弧度), len (窗高比例长度), bend, subCount, leavesPerTwig }]
   for (const sh of opts.shoots) {
-    // 主枝折线分 3 段微弯
+    // 主枝折线分 3 段微弯（横向相对 rootX 按 spread 收束，保证细枝端点与叶片附着同步收束不脱节）
     const segs = 3;
+    const rawPts = [];
     let px = rootX + (sh.dx0 ?? 0) * aspect;
     let py = rootY + (sh.dy0 ?? 0) * aspect;
     let dir = sh.angle;
-    const pts = [[px, py]];
+    rawPts.push([px, py]);
     for (let k = 1; k <= segs; k++) {
       dir += (sh.curve ?? 0) * (k / segs);
       const segLen = (sh.len * aspect) / segs;
       px += Math.sin(dir) * segLen;
       py += Math.cos(dir) * segLen;
-      pts.push([px, py]);
+      rawPts.push([px, py]);
     }
+    const pts = rawPts.map(([rx, ry]) => [rootX + (rx - rootX) * spread, ry]);
     for (let k = 0; k < segs; k++) {
       twigs.push({ x0: pts[k][0], y0: pts[k][1], x1: pts[k + 1][0], y1: pts[k + 1][1], w: sh.w || 0.006 });
     }
@@ -385,7 +410,7 @@ function buildSprayGeneric(shape, rng, opts) {
       const side = sIdx % 2 === 0 ? 1 : -1;
       const subAng = branchAng + side * (0.6 + rng() * 0.35);
       const subLen = sh.subLen * aspect * (0.85 + rng() * 0.3);
-      const ex = bx + Math.sin(subAng) * subLen;
+      const ex = bx + Math.sin(subAng) * subLen * spread;
       const ey = by + Math.cos(subAng) * subLen;
       twigs.push({ x0: bx, y0: by, x1: ex, y1: ey, w: (sh.w || 0.006) * 0.7 });
       const nSub = sh.subLeaves;
@@ -458,7 +483,7 @@ function buildPineSpray(rng) {
   ];
   return buildSprayGeneric('pine', rng, {
     shoots: cfg.map(([angle, len, curve, dx0]) => ({
-      angle, len, curve, dx0, mainLeaves: 10, subCount: 3, subLeaves: 3, subLen: 0.2, w: 0.007, altMode: 'pineFan', fanWidth: 2.0, tStart: 0.12,
+      angle, len: len * 1.1, curve, dx0, mainLeaves: 8, subCount: 3, subLeaves: 2, subLen: 0.2, w: 0.007, altMode: 'pineFan', fanWidth: 2.0, tStart: 0.12,
     })),
   });
 }
