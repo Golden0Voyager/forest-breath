@@ -438,8 +438,8 @@ export class AudioEngine {
   }
 
   breath(kind, dur) {
-    if (!this.started || this.paused) return;
-    breathCue(this, this.ctx.currentTime + 0.02, kind, dur);
+    if (!this.started || this.paused) return null;
+    return breathCue(this, this.ctx.currentTime + 0.02, kind, dur);
   }
 
   fadeTo(v, seconds) {
