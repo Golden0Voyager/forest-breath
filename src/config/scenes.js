@@ -32,14 +32,14 @@ export const SCENES = [
       species: 'bamboo',
       sunDir: [0.45, 0.56, -0.7],
       sky: { zenith: '#6f9f9c', horizon: '#d6e3cf', sun: '#fff2c8', glow: 1.0, stars: 0, cloud: 0.25 },
-      fog: { color: '#c3d6c4', sun: '#f2eccb', density: 0.021, falloff: 0.075 },
+      fog: { color: '#c3d6c4', sun: '#f2eccb', density: 0.0175, falloff: 0.075 },
       light: { sun: '#ffe6ad', sunI: 1.25, sky: '#a8c6b6', ground: '#566a48', ambI: 0.78 },
       ground: { moss: '#58773f', soil: '#76664a', path: '#9b8c68', wet: 0.1, litter: 0.8 },
       canopy: 0.72,
       grass: { density: 0.45, height: 0.34, a: '#6f8f45', b: '#93a85a' },
       fall: { count: 80, speed: 0.55, colors: ['#a9b85a', '#8fa648', '#c4c46e'] },
       rain: 0, fireflies: 0, shafts: 0.8, mist: 1.0, motes: 1.0, water: false, stars: 0,
-      exposure: 0.94, bloom: 0.32, orb: '#fff3c4',
+      exposure: 0.98, bloom: 0.28, orb: '#fff3c4',
     },
   },
   {
@@ -62,7 +62,7 @@ export const SCENES = [
       species: 'pine',
       sunDir: [0.3, 0.8, -0.52],
       sky: { zenith: '#566873', horizon: '#a4b3b7', sun: '#d5dfe4', glow: 0.45, stars: 0, cloud: 0.9 },
-      fog: { color: '#8fa1a8', sun: '#b9c6ca', density: 0.0265, falloff: 0.05 },
+      fog: { color: '#8fa1a8', sun: '#b9c6ca', density: 0.024, falloff: 0.05 },
       light: { sun: '#c8d6df', sunI: 0.72, sky: '#8ea4af', ground: '#39483f', ambI: 0.9 },
       ground: { moss: '#3c583a', soil: '#554636', path: '#6b6254', wet: 0.9, litter: 0.5 },
       canopy: 0.55,
@@ -92,14 +92,14 @@ export const SCENES = [
       species: 'maple',
       sunDir: [-0.55, 0.3, -0.78],
       sky: { zenith: '#6a78a4', horizon: '#f4c696', sun: '#ffb56c', glow: 1.35, stars: 0, cloud: 0.35 },
-      fog: { color: '#d8ad88', sun: '#ffd08c', density: 0.017, falloff: 0.06 },
+      fog: { color: '#d8ad88', sun: '#ffd08c', density: 0.0145, falloff: 0.06 },
       light: { sun: '#ffb670', sunI: 1.4, sky: '#a89ab2', ground: '#6c4a34', ambI: 0.72 },
       ground: { moss: '#6c6a3a', soil: '#7a5135', path: '#9c7750', wet: 0.05, litter: 1.0 },
       canopy: 0.8,
       grass: { density: 0.6, height: 0.36, a: '#8a7a3c', b: '#b08a44' },
       fall: { count: 170, speed: 0.75, colors: ['#e2532a', '#f08a2c', '#f5c242', '#c93a22'] },
       rain: 0, fireflies: 0, shafts: 1.5, mist: 0.4, motes: 0.7, water: false, stars: 0,
-      exposure: 1.0, bloom: 0.36, orb: '#ffd9a0',
+      exposure: 1.02, bloom: 0.3, orb: '#ffd9a0',
     },
   },
   {
@@ -122,14 +122,14 @@ export const SCENES = [
       species: 'birch',
       sunDir: [0.25, 0.78, -0.56],
       sky: { zenith: '#4b8ad0', horizon: '#cde5f2', sun: '#fffbe6', glow: 0.9, stars: 0, cloud: 0.3 },
-      fog: { color: '#c2dbe6', sun: '#f0f4dc', density: 0.013, falloff: 0.06 },
+      fog: { color: '#c2dbe6', sun: '#f0f4dc', density: 0.0105, falloff: 0.06 },
       light: { sun: '#fff3d0', sunI: 1.4, sky: '#a6c6e2', ground: '#5a7040', ambI: 0.82 },
       ground: { moss: '#5c883c', soil: '#6c5c40', path: '#8f8568', wet: 0.2, litter: 0.45 },
       canopy: 0.66,
       grass: { density: 1.0, height: 0.46, a: '#5f9040', b: '#9cc05a' },
       fall: { count: 110, speed: 0.6, colors: ['#d8c83e', '#b9c84a', '#e6d85a'] },
       rain: 0, fireflies: 0, shafts: 0.55, mist: 0.25, motes: 0.5, water: true, stars: 0,
-      exposure: 0.98, bloom: 0.26, orb: '#f4ffd0',
+      exposure: 1.02, bloom: 0.24, orb: '#f4ffd0',
     },
   },
   {
@@ -152,7 +152,7 @@ export const SCENES = [
       species: 'broadleaf',
       sunDir: [-0.36, 0.62, -0.7],
       sky: { zenith: '#0a1230', horizon: '#25355c', sun: '#d4e0ff', glow: 0.75, stars: 1, cloud: 0.15 },
-      fog: { color: '#1b2945', sun: '#3c4f7a', density: 0.028, falloff: 0.06 },
+      fog: { color: '#1b2945', sun: '#3c4f7a', density: 0.025, falloff: 0.06 },
       light: { sun: '#a3bcff', sunI: 0.62, sky: '#34487a', ground: '#121b26', ambI: 1.1 },
       ground: { moss: '#2e4c3a', soil: '#3a3227', path: '#4b4538', wet: 0.3, litter: 0.6 },
       canopy: 0.42,
@@ -166,8 +166,57 @@ export const SCENES = [
 
 export const sceneById = (id) => SCENES.find((s) => s.id === id) || SCENES[0];
 
+// 八种呼吸节奏：统一为吸气 / 吸后屏息 / 呼气 / 呼后屏息四段。
+// tune.segments 决定哪些段可微调；mode 决定联动与渐进规则，具体范围在 src/breath.js。
+const ALL_SEGMENTS = ['in', 'holdIn', 'out', 'holdOut'];
+
 export const BREATH_PATTERNS = [
-  { id: 'relax', name: '放松 · 4-4-6', in: 4, hold: 4, out: 6 },
-  { id: 'sleep', name: '助眠 · 4-7-8', in: 4, hold: 7, out: 8 },
-  { id: 'balance', name: '平衡 · 5-5', in: 5, hold: 0, out: 5 },
+  {
+    id: 'relax',
+    name: '放松',
+    default: { in: 4, holdIn: 4, out: 6, holdOut: 0 },
+    tune: { mode: 'independent', segments: ALL_SEGMENTS },
+  },
+  {
+    id: 'sleep',
+    name: '助眠',
+    default: { in: 4, holdIn: 7, out: 8, holdOut: 0 },
+    tune: { mode: 'independent', segments: ALL_SEGMENTS },
+  },
+  {
+    id: 'balance',
+    name: '平衡',
+    default: { in: 5, holdIn: 0, out: 5, holdOut: 0 },
+    tune: { mode: 'independent', segments: ALL_SEGMENTS },
+  },
+  {
+    id: 'triangle',
+    name: '三角呼吸',
+    default: { in: 4, holdIn: 4, out: 4, holdOut: 0 },
+    tune: { mode: 'independent', segments: ['in', 'holdIn', 'out'] },
+  },
+  {
+    id: 'square',
+    name: '方形呼吸',
+    default: { in: 4, holdIn: 4, out: 4, holdOut: 4 },
+    tune: { mode: 'square', segments: ALL_SEGMENTS },
+  },
+  {
+    id: 'longExhale',
+    name: '延长呼气',
+    default: { in: 4, holdIn: 0, out: 6, holdOut: 0 },
+    tune: { mode: 'longExhale', segments: ['in', 'out'] },
+  },
+  {
+    id: 'coherent',
+    name: '共振呼吸',
+    default: { in: 5.5, holdIn: 0, out: 5.5, holdOut: 0 },
+    tune: { mode: 'coherent', segments: ['in', 'out'] },
+  },
+  {
+    id: 'custom',
+    name: '自定义',
+    default: { in: 4, holdIn: 0, out: 6, holdOut: 0 },
+    tune: { mode: 'independent', segments: ALL_SEGMENTS },
+  },
 ];

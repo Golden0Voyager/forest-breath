@@ -150,6 +150,33 @@ test('GRASS_FRAG 每次片元只采样一次 sunVis 并复用结果', () => {
   assert.ok(fs.includes('float sv = sunVis(vWorld.xz);'), '应将 sunVis 结果存入局部变量 sv 复用');
 });
 
+test('清透叶缘使用导数覆盖率平滑，主材质混合且保留深度写入，阴影使用同一函数', () => {
+  for (const k of ['leaf', 'cluster']) {
+    assert.equal(m[k].transparent, true, `${k} 应混合覆盖率边缘`);
+    assert.equal(m[k].depthWrite, true, `${k} 应保留深度写入`);
+    assert.equal(m[k].alphaToCoverage, false, `${k} 不依赖 MSAA alphaToCoverage`);
+  }
+  assert.equal(m.falling.transparent, false, '飘叶维持原渲染路径');
+  assert.ok(m.leaf.fragmentShader.includes('float leafCoverage(float a)'));
+  assert.ok(m.leaf.fragmentShader.includes('float coverage = leafCoverage(a);'));
+  assert.ok(m.leaf.fragmentShader.includes('gl_FragColor = vec4(lit, coverage);'));
+  for (const k of ['shadowLeaf', 'shadowCluster']) {
+    assert.ok(m[k].fragmentShader.includes('float leafCoverage(float a)'));
+    assert.ok(m[k].fragmentShader.includes('float coverage = leafCoverage(a);'));
+    assert.ok(m[k].fragmentShader.includes('if (coverage < 0.5) discard;'));
+  }
+});
+
+test('清透叶片透光与细碎风摆使用共享形变源码', () => {
+  assert.ok(m.leaf.fragmentShader.includes('back * 1.05'));
+  assert.ok(m.leaf.fragmentShader.includes('* 0.72 * ao'));
+  assert.ok(m.leaf.vertexShader.includes('uTime * 11.3'));
+  assert.ok(m.leaf.vertexShader.includes('0.016 * strength'));
+  assert.ok(m.cluster.vertexShader.includes('uTime * 4.6'));
+  assert.ok(m.shadowLeaf.vertexShader.includes('uTime * 11.3'));
+  assert.ok(m.shadowCluster.vertexShader.includes('uTime * 4.6'));
+});
+
 test('BARK_FRAG 松树（uBarkType=1）具有苔藓分支且竹（0）与桦非基部不进苔藓', () => {
   const fs = m.trunk.fragmentShader;
   const pineMatch = fs.match(/uBarkType\s*>\s*0\.5\s*&&\s*uBarkType\s*<\s*1\.5/);
