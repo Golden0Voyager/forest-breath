@@ -2,7 +2,16 @@
 // 只负责 DOM，不直接碰音频与三维世界——通过 handlers 回调交给 main.js。
 
 import { SCENES, LAYERS, BREATH_PATTERNS } from '../config/scenes.js';
-import { PHASE_NAMES } from '../breath.js';
+import {
+  PHASE_NAMES,
+  PHASE_ORDER,
+  SEGMENT_NAMES,
+  BREATH_LIMITS,
+  LINKED_SQUARE_LIMIT,
+  PROGRESSION,
+  defaultSettings,
+  normalizeSettings,
+} from '../breath.js';
 
 const ICONS = {
   bamboo:
@@ -20,6 +29,8 @@ const TIMER_OPTIONS = [5, 10, 15, 20, 30, 45];
 
 const $ = (id) => document.getElementById(id);
 
+const secondsText = (v) => `${Number.isInteger(v) ? String(v) : v.toFixed(1)} 秒`;
+
 export class UI {
   constructor(handlers) {
     this.h = handlers;
@@ -27,6 +38,12 @@ export class UI {
     this.sliders = {};
     this.toastTimer = 0;
     this.breathId = null;
+    this.breathItems = new Map();
+    this.settingsById = new Map();
+    this.tune = null;
+    this.tuneInputs = new Map();
+    this.tuneControls = {};
+    this.tuneOpener = null;
     this.timerMin = 0;
     this.hidden = false;
     this.el = {
@@ -55,10 +72,21 @@ export class UI {
       btnFull: $('btn-full'),
       btnHide: $('btn-hide'),
       btnShow: $('btn-show'),
+      btnBreathReset: null,
+      tuneDialog: $('tune-dialog'),
+      tuneTitle: $('tune-title'),
+      tuneBody: $('tune-body'),
+      tuneStatus: $('tune-status'),
+      tuneReset: $('tune-reset'),
+      tuneCancel: $('tune-cancel'),
+      tuneApply: $('tune-apply'),
+      tuneClose: $('tune-close'),
     };
     this._buildScenes();
     this._buildSliders();
+    this._buildBreathPop();
     this._buildPops();
+    this._bindTune();
     this._bind();
   }
 
@@ -123,6 +151,80 @@ export class UI {
     }
   }
 
+  _buildBreathPop() {
+    const pop = this.el.popBreath;
+    pop.textContent = '';
+    for (const p of BREATH_PATTERNS) {
+      const row = document.createElement('div');
+      row.className = 'pop-row';
+
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'pop-item breath-item';
+      button.setAttribute('role', 'menuitemradio');
+      button.setAttribute('aria-checked', 'false');
+      button.dataset.id = p.id;
+
+      const name = document.createElement('span');
+      name.className = 'breath-name';
+      name.textContent = p.name;
+
+      const rhythm = document.createElement('span');
+      rhythm.className = 'breath-rhythm';
+
+      button.append(name, rhythm);
+      button.addEventListener('click', () => {
+        this.h.onBreath(p.id);
+        this.closePops();
+      });
+
+      const tune = document.createElement('button');
+      tune.type = 'button';
+      tune.className = 'pop-tune';
+      tune.setAttribute('role', 'menuitem');
+      tune.textContent = '调整';
+      tune.setAttribute('aria-label', `调整${p.name}的节奏`);
+      tune.addEventListener('click', () => this.openTune(p.id));
+
+      row.append(button, tune);
+      pop.appendChild(row);
+      this.breathItems.set(p.id, { button, rhythm, tune });
+    }
+
+    const off = document.createElement('button');
+    off.type = 'button';
+    off.className = 'pop-item breath-off';
+    off.setAttribute('role', 'menuitemradio');
+    off.setAttribute('aria-checked', 'true');
+    off.dataset.id = 'off';
+    off.textContent = '关闭';
+    off.addEventListener('click', () => {
+      this.h.onBreath(null);
+      this.closePops();
+    });
+    pop.appendChild(off);
+    this.el.breathOff = off;
+
+    const sep = document.createElement('div');
+    sep.className = 'pop-sep';
+    pop.appendChild(sep);
+
+    const reset = document.createElement('button');
+    reset.type = 'button';
+    reset.id = 'breath-reset';
+    reset.className = 'pop-item';
+    reset.setAttribute('role', 'menuitem');
+    reset.textContent = '恢复默认';
+    reset.disabled = true;
+    reset.addEventListener('click', () => {
+      if (!this.breathId) return;
+      this.closePops();
+      this.h.onBreathReset(this.breathId);
+    });
+    pop.appendChild(reset);
+    this.el.btnBreathReset = reset;
+  }
+
   _buildPops() {
     const item = (pop, id, label, onClick) => {
       const b = document.createElement('button');
@@ -138,8 +240,6 @@ export class UI {
       });
       pop.appendChild(b);
     };
-    for (const p of BREATH_PATTERNS) item(this.el.popBreath, p.id, p.name, (id) => this.h.onBreath(id));
-    item(this.el.popBreath, 'off', '关闭', () => this.h.onBreath(null));
     for (const m of TIMER_OPTIONS) item(this.el.popTimer, String(m), `${m} 分钟`, (id) => this.h.onTimer(Number(id)));
     item(this.el.popTimer, '0', '不限', () => this.h.onTimer(0));
   }
@@ -158,6 +258,8 @@ export class UI {
     $('btn-again').addEventListener('click', () => this.h.onAgain(true));
     $('btn-continue').addEventListener('click', () => this.h.onAgain(false));
     document.addEventListener('keydown', (ev) => {
+      // 对话框打开时把 Escape、方向键与空格完整交给原生 dialog 与滑块
+      if (this.el.tuneDialog?.open) return;
       if (ev.target instanceof HTMLInputElement || ev.metaKey || ev.ctrlKey || ev.altKey) return;
       if (!e.ui.hidden) {
         const idx = Number(ev.key) - 1;
@@ -180,8 +282,21 @@ export class UI {
       }
     });
     document.addEventListener('pointerdown', (ev) => {
-      if (ev.target.closest && ev.target.closest('.pop, .tool')) return;
+      if (ev.target.closest && ev.target.closest('.pop, .tool, .tune-dialog')) return;
       this.closePops();
+    });
+  }
+
+  _bindTune() {
+    this.el.tuneClose.addEventListener('click', () => this.closeTune());
+    this.el.tuneCancel.addEventListener('click', () => this.closeTune());
+    this.el.tuneApply.addEventListener('click', () => this.applyTune());
+    this.el.tuneReset.addEventListener('click', () => this.resetTune());
+    this.el.tuneDialog.addEventListener('close', () => {
+      this.tune = null;
+      const opener = this.tuneOpener;
+      this.tuneOpener = null;
+      if (opener && opener.isConnected) opener.focus();
     });
   }
 
@@ -284,8 +399,10 @@ export class UI {
 
   setBreath(id) {
     this.breathId = id;
-    for (const b of this.el.popBreath.children) b.setAttribute('aria-checked', String(b.dataset.id === (id || 'off')));
+    for (const [pid, item] of this.breathItems) item.button.setAttribute('aria-checked', String(pid === id));
+    this.el.breathOff.setAttribute('aria-checked', String(!id));
     this.el.btnBreath.classList.toggle('on', !!id);
+    if (this.el.btnBreathReset) this.el.btnBreathReset.disabled = !id;
     this.el.breath.hidden = !id;
     if (!id) {
       this.el.breathText.textContent = '';
@@ -293,6 +410,255 @@ export class UI {
       this.el.breath.style.setProperty('--breath', '0');
       this.el.breathProgress.style.strokeDashoffset = '100';
     }
+  }
+
+  /** entries: [{ id, name, rhythm, settings }]，同步菜单动态节奏与对话框数据源。 */
+  setBreathCatalog(entries) {
+    this.settingsById = new Map();
+    for (const entry of entries) {
+      this.settingsById.set(entry.id, entry.settings);
+      const item = this.breathItems.get(entry.id);
+      if (item) item.rhythm.textContent = entry.rhythm;
+    }
+    if (this.el.btnBreathReset) this.el.btnBreathReset.disabled = !this.breathId;
+  }
+
+  // ---------- 呼吸微调 ----------
+
+  openTune(id) {
+    const pattern = BREATH_PATTERNS.find((p) => p.id === id);
+    if (!pattern || this.el.tuneDialog.open) return;
+    const stored = this.settingsById.get(id);
+    const settings = normalizeSettings(pattern, stored || defaultSettings(pattern));
+    this.tune = { pattern, settings };
+    this.tuneOpener = document.activeElement instanceof HTMLElement ? document.activeElement : this.el.btnBreath;
+    this.el.tuneTitle.textContent = `${pattern.name} · 调整节奏`;
+    this.el.tuneStatus.textContent = '';
+    this._renderTune();
+    this.el.tuneDialog.showModal();
+    const firstRange = this.el.tuneBody.querySelector('input[type="range"]');
+    if (firstRange) firstRange.focus();
+  }
+
+  _renderTune() {
+    const { pattern } = this.tune;
+    const body = this.el.tuneBody;
+    body.textContent = '';
+    this.tuneInputs = new Map();
+    this.tuneControls = {};
+
+    if (pattern.tune.mode === 'square') {
+      body.appendChild(
+        this._checkboxRow('linked', '四段等长联动', this.tune.settings.linked, (checked) => {
+          this.tune.settings.linked = checked;
+          if (checked) {
+            const value = Math.min(
+              LINKED_SQUARE_LIMIT.max,
+              Math.max(LINKED_SQUARE_LIMIT.min, this.tune.settings.in),
+            );
+            for (const key of PHASE_ORDER) this.tune.settings[key] = value;
+          }
+          this._syncTune();
+          this.tuneControls.linked.focus();
+        }),
+      );
+    }
+
+    for (const key of pattern.tune.segments) {
+      body.appendChild(this._rangeRow(key, SEGMENT_NAMES[key]));
+    }
+
+    if (pattern.tune.mode === 'coherent') {
+      body.appendChild(this._note('吸气与呼气始终等长，调整任意一段会同步另一段。'));
+    }
+    if (pattern.tune.mode === 'triangle') {
+      body.appendChild(this._note('三角呼吸不包含呼气后屏息。'));
+    }
+    if (pattern.tune.mode === 'longExhale') {
+      body.appendChild(this._progressionSection());
+    }
+
+    this._syncTune();
+  }
+
+  _rangeRow(key, labelText) {
+    const field = document.createElement('div');
+    field.className = 'tune-field';
+
+    const head = document.createElement('div');
+    head.className = 'tune-field-head';
+    const label = document.createElement('label');
+    label.htmlFor = `tune-${key}`;
+    label.textContent = labelText;
+    const out = document.createElement('output');
+    out.htmlFor = `tune-${key}`;
+    out.className = 'tune-value';
+    head.append(label, out);
+
+    const input = document.createElement('input');
+    input.type = 'range';
+    input.id = `tune-${key}`;
+    input.value = String(this.tune.settings[key]);
+    input.setAttribute('aria-valuetext', secondsText(this.tune.settings[key]));
+    input.addEventListener('input', () => this._onRangeInput(key));
+
+    field.append(head, input);
+    this.tuneInputs.set(key, { input, out });
+    return field;
+  }
+
+  _checkboxRow(id, text, checked, onChange) {
+    const label = document.createElement('label');
+    label.className = 'tune-toggle';
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.id = `tune-${id}`;
+    input.checked = checked;
+    input.addEventListener('change', () => onChange(input.checked));
+    const span = document.createElement('span');
+    span.textContent = text;
+    label.append(input, span);
+    this.tuneControls[id] = input;
+    return label;
+  }
+
+  _note(text) {
+    const p = document.createElement('p');
+    p.className = 'tune-note';
+    p.textContent = text;
+    return p;
+  }
+
+  _progressionSection() {
+    const wrap = document.createElement('div');
+    wrap.className = 'tune-progression';
+
+    wrap.appendChild(
+      this._checkboxRow('progressEnabled', '渐进延长呼气', this.tune.settings.progression.enabled, (checked) => {
+        this.tune.settings.progression.enabled = checked && this.tune.settings.out < PROGRESSION.maxTarget;
+        this._syncTune();
+      }),
+    );
+
+    const hint = this._note(`每完成 ${PROGRESSION.every} 轮，呼气增加 ${PROGRESSION.step} 秒，达到目标后保持。`);
+    wrap.appendChild(hint);
+
+    const warn = this._note(`起始呼气已达 ${PROGRESSION.maxTarget} 秒，无法再渐进延长。`);
+    warn.classList.add('tune-warn');
+    wrap.appendChild(warn);
+
+    const field = document.createElement('div');
+    field.className = 'tune-field';
+    const head = document.createElement('div');
+    head.className = 'tune-field-head';
+    const label = document.createElement('label');
+    label.htmlFor = 'tune-progress-target';
+    label.textContent = '目标呼气';
+    const out = document.createElement('output');
+    out.className = 'tune-value';
+    out.htmlFor = 'tune-progress-target';
+    head.append(label, out);
+
+    const input = document.createElement('input');
+    input.type = 'range';
+    input.id = 'tune-progress-target';
+    input.addEventListener('input', () => {
+      this.tune.settings.progression.target = Number(input.value);
+      this._syncTune();
+    });
+
+    field.append(head, input);
+    wrap.appendChild(field);
+
+    this.tuneControls.progressHint = hint;
+    this.tuneControls.progressWarn = warn;
+    this.tuneControls.progressTarget = { input, out };
+    return wrap;
+  }
+
+  _onRangeInput(key) {
+    const { pattern, settings } = this.tune;
+    const row = this.tuneInputs.get(key);
+    if (!row) return;
+    const value = Number(row.input.value);
+    if (pattern.tune.mode === 'square' && settings.linked) {
+      for (const segment of pattern.tune.segments) settings[segment] = value;
+    } else if (pattern.tune.mode === 'coherent') {
+      settings.in = value;
+      settings.out = value;
+    } else {
+      settings[key] = value;
+    }
+    if (pattern.tune.mode === 'longExhale') this._clampProgression();
+    this._syncTune();
+  }
+
+  _clampProgression() {
+    const { settings } = this.tune;
+    const prog = settings.progression;
+    if (!prog) return;
+    if (settings.out >= PROGRESSION.maxTarget) {
+      prog.enabled = false;
+      prog.target = PROGRESSION.maxTarget;
+      return;
+    }
+    if (prog.target < settings.out) prog.target = settings.out;
+    if (prog.target > PROGRESSION.maxTarget) prog.target = PROGRESSION.maxTarget;
+  }
+
+  _syncTune() {
+    if (!this.tune) return;
+    const { pattern, settings } = this.tune;
+
+    for (const [key, row] of this.tuneInputs) {
+      const limit =
+        pattern.tune.mode === 'square' && settings.linked ? LINKED_SQUARE_LIMIT : BREATH_LIMITS[key];
+      row.input.min = String(limit.min);
+      row.input.max = String(limit.max);
+      row.input.step = String(limit.step);
+      row.input.value = String(settings[key]);
+      row.input.setAttribute('aria-valuetext', secondsText(settings[key]));
+      row.out.textContent = secondsText(settings[key]);
+    }
+
+    if (this.tuneControls.linked) this.tuneControls.linked.checked = !!settings.linked;
+
+    if (this.tuneControls.progressEnabled) {
+      const prog = settings.progression;
+      const maxed = settings.out >= PROGRESSION.maxTarget;
+      const toggle = this.tuneControls.progressEnabled;
+      toggle.checked = prog.enabled;
+      toggle.disabled = maxed;
+      const target = this.tuneControls.progressTarget;
+      target.input.min = String(settings.out);
+      target.input.max = String(PROGRESSION.maxTarget);
+      target.input.step = String(PROGRESSION.step);
+      target.input.value = String(prog.target);
+      target.input.disabled = maxed || !prog.enabled;
+      target.input.setAttribute('aria-valuetext', secondsText(prog.target));
+      target.out.textContent = secondsText(prog.target);
+      this.tuneControls.progressHint.hidden = maxed;
+      this.tuneControls.progressWarn.hidden = !maxed;
+    }
+  }
+
+  applyTune() {
+    const tune = this.tune;
+    if (!tune) return;
+    const normalized = normalizeSettings(tune.pattern, tune.settings);
+    this.el.tuneDialog.close();
+    this.h.onBreathTune(tune.pattern.id, normalized);
+  }
+
+  resetTune() {
+    if (!this.tune) return;
+    this.tune.settings = defaultSettings(this.tune.pattern);
+    this._renderTune();
+    this.el.tuneStatus.textContent = '已恢复默认值，点击「应用」生效。';
+  }
+
+  closeTune() {
+    if (this.el.tuneDialog.open) this.el.tuneDialog.close();
   }
 
   /** 每帧：更新呼吸文字、倒计时、圆环缩放与进度弧。 */
