@@ -79,6 +79,22 @@
       </div>
     </section>
 
+    <dialog id="tune-dialog" class="tune-dialog" aria-labelledby="tune-title">
+      <div class="tune-head">
+        <h2 id="tune-title" class="tune-title"></h2>
+        <button id="tune-close" class="icon" type="button" aria-label="关闭节奏调整">×</button>
+      </div>
+      <p class="tune-hint">调整后点击「应用」，该模式会从新的一轮吸气重新开始。</p>
+      <div id="tune-body" class="tune-body"></div>
+      <p id="tune-status" class="tune-status" role="status" aria-live="polite"></p>
+      <div class="tune-actions">
+        <button id="tune-reset" class="tune-btn" type="button">恢复默认</button>
+        <span class="tune-spacer"></span>
+        <button id="tune-cancel" class="tune-btn" type="button">取消</button>
+        <button id="tune-apply" class="tune-btn tune-btn-primary" type="button">应用</button>
+      </div>
+    </dialog>
+
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
     <script type="module" src="/src/main.js"></script>
   </body>
