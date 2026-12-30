@@ -6,19 +6,28 @@ function mockAudio() {
   const sources = [];
   const oscillators = [];
   const gains = [];
-  const param = () => ({
-    value: 0,
-    setValueAtTime() {},
-    linearRampToValueAtTime() {},
-    exponentialRampToValueAtTime() {},
-    setTargetAtTime() {},
-  });
+  const param = () => {
+    const calls = [];
+    const record = (method) => (...args) => {
+      calls.push({ method, args });
+    };
+    return {
+      value: 0,
+      calls,
+      setValueAtTime: record('setValueAtTime'),
+      linearRampToValueAtTime: record('linearRampToValueAtTime'),
+      exponentialRampToValueAtTime: record('exponentialRampToValueAtTime'),
+      setTargetAtTime: record('setTargetAtTime'),
+      cancelScheduledValues: record('cancelScheduledValues'),
+    };
+  };
   const node = () => ({
     disconnected: false,
     connect(target) { return target; },
     disconnect() { this.disconnected = true; },
   });
   const ctx = {
+    currentTime: 0,
     createGain() {
       const g = { ...node(), gain: param() };
       gains.push(g);
@@ -87,11 +96,29 @@ test('bowlFrequencyPlan 对全部场景音高返回有限、递减的泛音计�
 
 test('吸气后屏息与呼气后屏息都保持静音，不创建任何提示音节点', () => {
   const { eng, gains, sources, oscillators } = mockAudio();
-  breathCue(eng, 0, 'holdIn', 4);
-  breathCue(eng, 0, 'holdOut', 4);
+  assert.equal(breathCue(eng, 0, 'holdIn', 4), null);
+  assert.equal(breathCue(eng, 0, 'holdOut', 4), null);
   assert.equal(sources.length, 0, '屏息不应创建缓冲源');
   assert.equal(oscillators.length, 0, '屏息不应创建振荡器');
   assert.equal(gains.length, 0, '屏息不应创建增益节点');
+});
+
+test('呼吸提示音可取消：独立增益淡出到 0 且重复调用只生效一次', () => {
+  const { eng, gains } = mockAudio();
+  const stop = breathCue(eng, 0, 'in', 4);
+  assert.equal(typeof stop, 'function');
+  const cue = gains[0];
+  assert.ok(cue, '提示音应经过独立增益节点');
+
+  stop();
+  stop();
+
+  const fades = cue.gain.calls.filter((call) => call.method === 'setTargetAtTime' && call.args[0] === 0);
+  assert.equal(fades.length, 1, '取消只应执行一次淡出');
+  assert.ok(
+    cue.gain.calls.some((call) => call.method === 'cancelScheduledValues'),
+    '取消前应清除已排程的增益变化',
+  );
 });
 
 test('吸气与呼气仍会生成呼吸提示音', () => {
