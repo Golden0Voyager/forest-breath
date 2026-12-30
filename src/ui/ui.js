@@ -651,10 +651,12 @@ export class UI {
   }
 
   resetTune() {
-    if (!this.tune) return;
-    this.tune.settings = defaultSettings(this.tune.pattern);
-    this._renderTune();
-    this.el.tuneStatus.textContent = '已恢复默认值，点击「应用」生效。';
+    const tune = this.tune;
+    if (!tune) return;
+    // 与菜单里的「恢复默认」一致：立即保存；正在运行时从新一轮吸气开始。
+    // 关闭对话框，避免「取消」对已经保存的默认值产生歧义。
+    this.el.tuneDialog.close();
+    this.h.onBreathReset(tune.pattern.id);
   }
 
   closeTune() {
