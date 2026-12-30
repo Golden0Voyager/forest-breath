@@ -166,8 +166,57 @@ export const SCENES = [
 
 export const sceneById = (id) => SCENES.find((s) => s.id === id) || SCENES[0];
 
+// 八种呼吸节奏：统一为吸气 / 吸后屏息 / 呼气 / 呼后屏息四段。
+// tune.segments 决定哪些段可微调；mode 决定联动与渐进规则，具体范围在 src/breath.js。
+const ALL_SEGMENTS = ['in', 'holdIn', 'out', 'holdOut'];
+
 export const BREATH_PATTERNS = [
-  { id: 'relax', name: '放松 · 4-4-6', in: 4, hold: 4, out: 6 },
-  { id: 'sleep', name: '助眠 · 4-7-8', in: 4, hold: 7, out: 8 },
-  { id: 'balance', name: '平衡 · 5-5', in: 5, hold: 0, out: 5 },
+  {
+    id: 'relax',
+    name: '放松',
+    default: { in: 4, holdIn: 4, out: 6, holdOut: 0 },
+    tune: { mode: 'independent', segments: ALL_SEGMENTS },
+  },
+  {
+    id: 'sleep',
+    name: '助眠',
+    default: { in: 4, holdIn: 7, out: 8, holdOut: 0 },
+    tune: { mode: 'independent', segments: ALL_SEGMENTS },
+  },
+  {
+    id: 'balance',
+    name: '平衡',
+    default: { in: 5, holdIn: 0, out: 5, holdOut: 0 },
+    tune: { mode: 'independent', segments: ALL_SEGMENTS },
+  },
+  {
+    id: 'triangle',
+    name: '三角呼吸',
+    default: { in: 4, holdIn: 4, out: 4, holdOut: 0 },
+    tune: { mode: 'independent', segments: ['in', 'holdIn', 'out'] },
+  },
+  {
+    id: 'square',
+    name: '方形呼吸',
+    default: { in: 4, holdIn: 4, out: 4, holdOut: 4 },
+    tune: { mode: 'square', segments: ALL_SEGMENTS },
+  },
+  {
+    id: 'longExhale',
+    name: '延长呼气',
+    default: { in: 4, holdIn: 0, out: 6, holdOut: 0 },
+    tune: { mode: 'longExhale', segments: ['in', 'out'] },
+  },
+  {
+    id: 'coherent',
+    name: '共振呼吸',
+    default: { in: 5.5, holdIn: 0, out: 5.5, holdOut: 0 },
+    tune: { mode: 'coherent', segments: ['in', 'out'] },
+  },
+  {
+    id: 'custom',
+    name: '自定义',
+    default: { in: 4, holdIn: 0, out: 6, holdOut: 0 },
+    tune: { mode: 'independent', segments: ALL_SEGMENTS },
+  },
 ];
