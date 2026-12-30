@@ -354,6 +354,10 @@ body.ui-hidden .ui > :not(.show) {
 
 #pop-breath {
   min-width: 238px;
+  max-height: calc(100vh - 96px);
+  max-height: calc(100dvh - 96px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .pop-row {
@@ -955,6 +959,11 @@ body.ui-hidden .show:hover {
     left: 50%;
     transform: translateX(-50%);
     bottom: 126px;
+  }
+
+  #pop-breath {
+    max-height: calc(100vh - 150px);
+    max-height: calc(100dvh - 150px);
   }
 
   .panel {
