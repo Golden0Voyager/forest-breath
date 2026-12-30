@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BOWL_VOICE, bowlFrequencyPlan, bowlStrike } from '../src/audio/voices.js';
+import { BOWL_VOICE, bowlFrequencyPlan, bowlStrike, breathCue } from '../src/audio/voices.js';
 
 function mockAudio() {
   const sources = [];
@@ -39,7 +39,8 @@ function mockAudio() {
   const eng = {
     ctx,
     bus: { bowl: node() },
-    buffers: { whiteA: {} },
+    breathBus: node(),
+    buffers: { whiteA: {}, pinkA: {} },
     panner: () => node(),
     emit() {},
   };
@@ -81,5 +82,23 @@ test('bowlFrequencyPlan 对全部场景音高返回有限、递减的泛音计�
     }
     assert.ok(plan[0].gain > plan[3].gain);
     assert.ok(plan[0].decay > plan[3].decay);
+  }
+});
+
+test('吸气后屏息与呼气后屏息都保持静音，不创建任何提示音节点', () => {
+  const { eng, gains, sources, oscillators } = mockAudio();
+  breathCue(eng, 0, 'holdIn', 4);
+  breathCue(eng, 0, 'holdOut', 4);
+  assert.equal(sources.length, 0, '屏息不应创建缓冲源');
+  assert.equal(oscillators.length, 0, '屏息不应创建振荡器');
+  assert.equal(gains.length, 0, '屏息不应创建增益节点');
+});
+
+test('吸气与呼气仍会生成呼吸提示音', () => {
+  for (const kind of ['in', 'out']) {
+    const { eng, sources, oscillators } = mockAudio();
+    breathCue(eng, 0, kind, 4);
+    assert.equal(sources.length, 1, `${kind} 应创建缓冲源`);
+    assert.equal(oscillators.length, 1, `${kind} 应创建振荡器`);
   }
 });
