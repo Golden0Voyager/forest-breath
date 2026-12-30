@@ -323,9 +323,9 @@ export function thunderRumble(eng, t, rng) {
   eng.emit('thunder', { t, dur: d });
 }
 
-/** 呼吸提示：气息般的噪声起伏 + 极轻的滑音。 */
+/** 呼吸提示：气息般的噪声起伏 + 极轻的滑音。两种屏息都保持静音。 */
 export function breathCue(eng, t, kind, dur) {
-  if (kind === 'hold') return;
+  if (kind !== 'in' && kind !== 'out') return;
   const ctx = eng.ctx;
   const src = ctx.createBufferSource();
   src.buffer = eng.buffers.pinkA;
