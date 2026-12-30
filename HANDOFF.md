@@ -1,11 +1,12 @@
 # HANDOFF · 四阶段呼吸节奏
 
-更新：2026-12-30 · DevEco Code（含审阅修复）
-状态：功能完成，本地分支待协调者审阅（未推送、未合并）。
+更新：2026-12-30 · DevEco Code（含审阅修复与 PR）
+状态：功能完成，分支已推送并创建 PR #5，待审阅与 CI。
 
 ## Current State
 
 - 分支：`feat/breath-patterns`，worktree `.worktrees/feat-breath-patterns`，基线 `d72cdb2`。
+- PR：https://github.com/Golden0Voyager/forest-breath/pull/5（base `origin/main`；分支含本地 main 已有的 6 个提交，功能从 `cee4079` 起）。
 - 实现范围：
   - 保留 relax / sleep / balance；新增 triangle / square / longExhale / coherent / custom。
   - 四阶段时间轴、零秒屏息跳过、两种屏息静音、holdOut 圆环保持 0。
@@ -24,8 +25,8 @@
 
 ## Blockers & Waiting Chains
 
-- 等待协调者审阅本地分支；按简报不推送、不合并、不创建 PR。
-- 分支与 worktree 保留，审阅后再决定合并与清理。
+- 等待 PR #5 审阅与 GitHub Actions `check`；CodeRabbit 当前显示 skipping。
+- 合并后再清理 worktree 与本地分支；合并前保留。
 
 ## Disproven Paths
 
@@ -38,4 +39,4 @@
 1. `cd .worktrees/feat-breath-patterns && npm ci`
 2. `npm run check && npm test && npm run build`
 3. `npm run dev -- --host 127.0.0.1 --port 5198`，用真实浏览器按 README「呼吸引导」复核渐进与窄屏。
-4. 审阅通过后再合并；未收到指令前不要 push / 删除 worktree。
+4. 在 PR #5 通过审阅与 CI 后合并；合并后按 relay-baton 清理 worktree。
