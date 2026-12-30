@@ -48,8 +48,32 @@ const showFpsHud = params.get('fps') === '1';
 const quality = ['low', 'medium', 'high'].includes(qParam) ? qParam : coarse ? 'medium' : 'high';
 
 const engine = new AudioEngine();
+let cueStop = null;
+let pendingCue = null;
+
+function playBreathCue(phase, dur) {
+  if (cueStop) {
+    cueStop();
+    cueStop = null;
+  }
+  cueStop = engine.breath(phase, dur) || null;
+}
+
+/** 重启或停止引导前取消上一段提示音；暂停中的首段吸气延后到恢复时播放。 */
+function stopBreathCue() {
+  pendingCue = null;
+  if (cueStop) {
+    cueStop();
+    cueStop = null;
+  }
+}
+
 const breath = new BreathGuide((phase, dur) => {
-  engine.breath(phase, dur);
+  if (engine.paused) {
+    if (phase === 'in') pendingCue = { phase, dur };
+    return;
+  }
+  playBreathCue(phase, dur);
 });
 
 let world = null;
@@ -155,6 +179,11 @@ function togglePlay() {
   } else {
     if (timerEnd) timerEnd += performance.now() - pausedAt;
     engine.resume();
+    if (pendingCue) {
+      const next = pendingCue;
+      pendingCue = null;
+      playBreathCue(next.phase, next.dur);
+    }
   }
   ui.setPlaying(!paused);
 }
@@ -169,17 +198,23 @@ function breathCatalog() {
   }));
 }
 
+function startBreathGuide(p) {
+  stopBreathCue();
+  breath.start(p, breathSettings[p.id], clock());
+}
+
 function setBreath(id, { persist = true } = {}) {
   const p = BREATH_PATTERNS.find((x) => x.id === id) || null;
   if (!p) {
     breathId = null;
+    stopBreathCue();
     breath.stop();
     ui.setBreath(null);
     if (persist) saveStore({ breath: null });
     return;
   }
   breathId = p.id;
-  breath.start(p, breathSettings[p.id], clock());
+  startBreathGuide(p);
   ui.setBreath(p.id);
   ui.setBreathCatalog(breathCatalog());
   if (persist) saveStore({ breath: p.id });
@@ -193,7 +228,7 @@ function tuneBreath(id, settings) {
   saveStore({ breathPatterns: breathSettings });
   ui.setBreathCatalog(breathCatalog());
   if (breathId === p.id) {
-    breath.start(p, breathSettings[p.id], clock());
+    startBreathGuide(p);
     ui.setBreath(p.id);
     ui.toast(`「${p.name}」已按新节奏重新开始`, 2400);
   }
@@ -206,7 +241,7 @@ function resetBreath(id) {
   saveStore({ breathPatterns: breathSettings });
   ui.setBreathCatalog(breathCatalog());
   if (breathId === p.id) {
-    breath.start(p, breathSettings[p.id], clock());
+    startBreathGuide(p);
     ui.setBreath(p.id);
   }
   ui.toast(`已恢复「${p.name}」的默认节奏`, 2400);
