@@ -325,8 +325,10 @@ export function thunderRumble(eng, t, rng) {
 
 /** 呼吸提示：气息般的噪声起伏 + 极轻的滑音。两种屏息都保持静音。 */
 export function breathCue(eng, t, kind, dur) {
-  if (kind !== 'in' && kind !== 'out') return;
+  if (kind !== 'in' && kind !== 'out') return null;
   const ctx = eng.ctx;
+  // 每次提示音走独立增益：重启节奏时可以只淡出旧提示，不影响其他声音。
+  const cue = gain(ctx, 1);
   const src = ctx.createBufferSource();
   src.buffer = eng.buffers.pinkA;
   src.loop = true;
@@ -358,11 +360,21 @@ export function breathCue(eng, t, kind, dur) {
   og.gain.setValueAtTime(0, t);
   og.gain.linearRampToValueAtTime(0.05, t + dur * 0.4);
   og.gain.linearRampToValueAtTime(0, t + dur);
-  src.connect(bp).connect(vca).connect(eng.breathBus);
-  osc.connect(og).connect(eng.breathBus);
+  src.connect(bp).connect(vca).connect(cue);
+  osc.connect(og).connect(cue);
+  cue.connect(eng.breathBus);
   src.start(t, 1.3);
   src.stop(t + dur + 0.1);
   osc.start(t);
   osc.stop(t + dur + 0.1);
-  cleanup(src, [bp, vca, og, osc]);
+  cleanup(src, [bp, vca, og, osc, cue]);
+
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    const now = ctx.currentTime;
+    cue.gain.cancelScheduledValues(now);
+    cue.gain.setTargetAtTime(0, now, 0.04);
+  };
 }
