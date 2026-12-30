@@ -352,6 +352,236 @@ body.ui-hidden .ui > :not(.show) {
   float: right;
 }
 
+#pop-breath {
+  min-width: 238px;
+}
+
+.pop-row {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+}
+
+.pop-row .pop-item {
+  flex: 1;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.breath-rhythm {
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-faint);
+}
+
+.pop-item[aria-checked='true'] .breath-rhythm {
+  color: var(--accent);
+  opacity: 0.8;
+}
+
+.pop-tune {
+  padding: 0 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ink-faint);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+}
+
+.pop-tune:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--ink);
+}
+
+.pop-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--line);
+}
+
+.pop-item:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+
+/* ---------- 呼吸微调对话框 ---------- */
+
+.tune-dialog {
+  width: min(440px, calc(100vw - 32px));
+  max-height: min(680px, calc(100dvh - 40px));
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  background: var(--glass-strong);
+  color: var(--ink);
+  backdrop-filter: blur(24px) saturate(1.15);
+  box-shadow: 0 30px 90px rgba(0, 0, 0, 0.5);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.tune-dialog::backdrop {
+  background: rgba(5, 9, 7, 0.58);
+  backdrop-filter: blur(3px);
+}
+
+.tune-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 20px 22px 0;
+}
+
+.tune-title {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 20px;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+}
+
+.tune-hint,
+.tune-note,
+.tune-status {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.7;
+  letter-spacing: 0.04em;
+  color: var(--ink-faint);
+}
+
+.tune-hint {
+  padding: 8px 22px 0;
+}
+
+.tune-body {
+  display: grid;
+  gap: 14px;
+  padding: 18px 22px 4px;
+}
+
+.tune-field {
+  display: grid;
+  gap: 8px;
+}
+
+.tune-field-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.tune-field-head label {
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  color: var(--ink-dim);
+}
+
+.tune-value {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+}
+
+.tune-field input[type='range'] {
+  width: 100%;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.tune-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 13px;
+  letter-spacing: 0.06em;
+  color: var(--ink-dim);
+  cursor: pointer;
+}
+
+.tune-toggle input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.tune-progression {
+  display: grid;
+  gap: 12px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.tune-warn {
+  color: #f0c9a0;
+}
+
+.tune-note {
+  padding: 0;
+}
+
+.tune-status {
+  min-height: 18px;
+  padding: 6px 22px 0;
+  color: var(--accent);
+}
+
+.tune-actions {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 22px 18px;
+  background: linear-gradient(to top, var(--glass-strong) 70%, transparent);
+}
+
+.tune-spacer {
+  flex: 1;
+}
+
+.tune-btn {
+  padding: 9px 16px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink-dim);
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+}
+
+.tune-btn:hover {
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.tune-btn-primary {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.tune-btn-primary:hover {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.tune-dialog input:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
 .panel {
   position: absolute;
   right: 24px;
@@ -774,6 +1004,35 @@ body.ui-hidden .show:hover {
 
   .breath {
     width: min(52vmin, 240px);
+  }
+
+  #pop-breath {
+    min-width: min(260px, calc(100vw - 32px));
+  }
+
+  .tune-dialog {
+    width: calc(100vw - 24px);
+    max-height: calc(100dvh - 32px);
+  }
+
+  .tune-head {
+    padding: 18px 18px 0;
+  }
+
+  .tune-hint {
+    padding: 8px 18px 0;
+  }
+
+  .tune-body {
+    padding: 16px 18px 4px;
+  }
+
+  .tune-status {
+    padding: 6px 18px 0;
+  }
+
+  .tune-actions {
+    padding: 12px 18px 16px;
   }
 
   .toast {
