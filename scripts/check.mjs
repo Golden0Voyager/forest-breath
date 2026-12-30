@@ -5,6 +5,7 @@ import { SCENES, LAYERS, BREATH_PATTERNS } from '../src/config/scenes.js';
 import { SPECIES } from '../src/scene/forest.js';
 import { LEAF_VOICES } from '../src/audio/layers.js';
 import { BIRD_VOICES } from '../src/audio/voices.js';
+import { BREATH_LIMITS, LINKED_SQUARE_LIMIT, PROGRESSION, defaultSettings } from '../src/breath.js';
 
 const errors = [];
 const ids = new Set();
@@ -35,8 +36,54 @@ for (const sc of SCENES) {
   if (v.fog && !(v.fog.density > 0 && v.fog.density < 0.2)) errors.push(`${sc.id} 的雾浓度异常：${v.fog.density}`);
 }
 
+const breathIds = new Set();
+const PHASE_KEYS = ['in', 'holdIn', 'out', 'holdOut'];
+
 for (const p of BREATH_PATTERNS) {
-  if (!(p.in > 0 && p.out > 0 && p.hold >= 0)) errors.push(`呼吸节奏 ${p.id} 的时长无效`);
+  if (breathIds.has(p.id)) errors.push(`呼吸节奏 id 重复：${p.id}`);
+  breathIds.add(p.id);
+
+  if (!p.default || typeof p.default !== 'object') {
+    errors.push(`呼吸节奏 ${p.id} 缺少四段默认时长`);
+    continue;
+  }
+  for (const key of PHASE_KEYS) {
+    const v = p.default[key];
+    const limit = BREATH_LIMITS[key];
+    if (typeof v !== 'number' || !Number.isFinite(v)) {
+      errors.push(`呼吸节奏 ${p.id} 的 ${key} 时长无效：${v}`);
+      continue;
+    }
+    if (v < limit.min || v > limit.max) {
+      errors.push(`呼吸节奏 ${p.id}.${key} 时长越界：${v}（允许 ${limit.min}–${limit.max} 秒）`);
+    } else if (Math.abs(v / limit.step - Math.round(v / limit.step)) > 1e-9) {
+      errors.push(`呼吸节奏 ${p.id}.${key} 必须按 ${limit.step} 秒步进：${v}`);
+    }
+  }
+
+  if (!Array.isArray(p.tune?.segments) || p.tune.segments.length === 0) {
+    errors.push(`呼吸节奏 ${p.id} 没有可调段配置`);
+  } else {
+    for (const key of p.tune.segments) {
+      if (!PHASE_KEYS.includes(key)) errors.push(`呼吸节奏 ${p.id} 的可调段未知：${key}`);
+    }
+  }
+
+  if (p.tune?.mode === 'square') {
+    for (const key of PHASE_KEYS) {
+      if (p.default[key] < LINKED_SQUARE_LIMIT.min || p.default[key] > LINKED_SQUARE_LIMIT.max) {
+        errors.push(`方形呼吸 ${p.id}.${key} 默认值不在联动交集 ${LINKED_SQUARE_LIMIT.min}–${LINKED_SQUARE_LIMIT.max} 秒内：${p.default[key]}`);
+      }
+    }
+  }
+
+  if (p.tune?.mode === 'longExhale') {
+    const prog = defaultSettings(p).progression;
+    if (!prog) errors.push(`延长呼气 ${p.id} 缺少默认渐进设置`);
+    else if (prog.target < p.default.out || prog.target > PROGRESSION.maxTarget) {
+      errors.push(`延长呼气 ${p.id} 的目标 ${prog.target} 必须在当前呼气 ${p.default.out} 至 ${PROGRESSION.maxTarget} 秒之间`);
+    }
+  }
 }
 
 if (errors.length) {
