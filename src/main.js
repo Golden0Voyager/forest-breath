@@ -53,6 +53,7 @@ const quality = ['low', 'medium', 'high'].includes(qParam) ? qParam : coarse ? '
 const engine = new AudioEngine();
 let cueStop = null;
 let pendingCue = null;
+let suppressBreathCue = false;
 
 function playBreathCue(phase, dur) {
   if (cueStop) {
@@ -72,6 +73,7 @@ function stopBreathCue() {
 }
 
 const breath = new BreathGuide((phase, dur) => {
+  if (suppressBreathCue) return;
   if (engine.paused) {
     if (phase === 'in') pendingCue = { phase, dur };
     return;
@@ -334,6 +336,7 @@ function applyBreath(id, { persist = true } = {}) {
 }
 
 function setBreath(id, options = {}) {
+  if (session.status === 'ending' || session.status === 'ended') return;
   applyBreath(id, options);
   if (started && session.config) {
     session.configure({ sceneId: current.id, breathId });
@@ -383,7 +386,11 @@ function setTimer(min) {
 
 function finish() {
   if (session.status !== 'running' && session.status !== 'paused') return;
-  // 淡出前先同步最后一帧呼吸轮次，再冻结 summary。
+  // 淡出前按当前音频时钟刷新最后一帧轮次（不触发新提示音），再冻结 summary。
+  suppressBreathCue = true;
+  const state = breath.update(clock());
+  suppressBreathCue = false;
+  if (state) ui.setBreathState(state);
   session.updateBreath(breathRunId, breath.round);
   const summary = session.finish(performance.now());
   if (!summary) return;
