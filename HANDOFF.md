@@ -12,15 +12,15 @@
   - `src/session.js`：`PracticeSession` 状态机（idle → running ↔ paused → ending → ended）、有效练习时间、从当下重新倒计时、跨 run 轮次统计、幂等 finish。
   - `src/main.js`：统一会话启动、暂停与世界同步、唯一结束 timeout + 代数令牌、`visibilitychange` 补判、`beginBreathRun/updateBreath`、lastSession 读写、结束摘要。
   - `index.html` / `src/ui/ui.js` / `src/style.css`：首屏继续上次 + 三个练习卡片 + 森林选择 + 自由进入；结束统计（实际练习时间、总轮次、分模式轮次）；390×844 与 844×390 响应式。
-  - `scripts/check.mjs`：预设校验；`README.md` 使用说明；`forest-breath.html` 重建（763177 bytes / 745 kB）。
-  - 测试：`tests/practices.test.mjs`（9 项）、`tests/session.test.mjs`（10 项），共新增 19 项。
+  - `scripts/check.mjs`：预设校验；`README.md` 使用说明；`forest-breath.html` 重建（763300 bytes / 745 kB）。
+  - 测试：`tests/practices.test.mjs`（9 项）、`tests/session.test.mjs`（11 项），共新增 20 项。
 - 提交：三份文档分别提交（设计 `8f8c930`、计划 `b86f0e2`、简报 `7fead22`，计划末尾空行修正 `08731a7`）；Task 1–6 按文件独立提交，最新 HEAD 见 `git log --oneline main..HEAD`。
 
 ## 验证结果（最后编辑后）
 
 - `npm run check`：exit 0 —— 5 个场景、7 个声部、8 种呼吸节奏、3 个练习预设。
-- `npm test`：152/152 通过（基线 133 + 新增 19），`# fail 0`。
-- `npm run build`：exit 0，Vite 与 standalone 均成功；`forest-breath.html` 763177 bytes（745 kB）。
+- `npm test`：153/153 通过（基线 133 + 新增 20），`# fail 0`。
+- `npm run build`：exit 0，Vite 与 standalone 均成功；`forest-breath.html` 763300 bytes（745 kB）。
 - `git diff --check main..HEAD`：exit 0。
 - 红绿证据：
   - `tests/practices.test.mjs`、`tests/session.test.mjs` 在模块缺失时 FILE FAIL（ERR_MODULE_NOT_FOUND），实现后分别 9/9 与 10/10 PASS。
@@ -36,6 +36,12 @@
   - 场景 6：刷新继续上次按组合从头开始；旧 v1 存储、损坏 JSON、非法 lastSession（minutes 7）、未知 presetId（归一 null 仍可继续）、禁止写入 localStorage 全部安全回退；旧 master/breathPatterns 保留。
   - 场景 7：桌面全流程、构建版 `forest-breath.html`（file://，方形专注 10:09 结束、轮次 1）、390×844 与 844×390 无横向溢出、矮屏可滚动、Tab 覆盖继续/3 预设/5 场景/自由进入及结束按钮、焦点轮廓可见、Enter/Space 操作、reduced-motion 生效。
   - 控制台：dev 与构建版 errors=0 / warnings=0（仅 Vite debug 连接日志）。
+- CodeRabbit 跟进修复（PR #6 审阅 4 项）：
+  - `setBreath` 在 `ending/ended` 直接返回：结束后 B 快捷键不再启动引导或覆盖 `lastSession`。
+  - `finish()` 先按当前音频时钟刷新 `breath.round`（抑制新提示音）再冻结 summary，后台无 rAF 也不漏轮次。
+  - `beginBreathRun` 首次启动即建键：分模式轮次按首次使用顺序展示；零轮模式保留键但格式化时跳过。
+  - `showEnd` 以 `summary.config.breathId` 判断引导存在：引导完成 0 轮也显示总轮次 0，模式行仅在存在完整轮次时显示。
+  - 构建版复验：`finish()` 后按 B 不改变 `session.config` 与 `localStorage`；0 轮引导结束页显示「完整呼吸轮次 0」；控制台 0/0。
 
 ## 真机门槛
 
