@@ -1,14 +1,19 @@
 # TASKS
 
-## 待审阅
+## 待审阅 / 待验收
 
-- [ ] 审阅 PR #5：八种节奏、渐进、持久化与对话框可访问性，并复核 CodeRabbit 跟进修复。
-- [ ] 验收真实设备上的音画同步与暂停冻结（本分支用 Chrome + 5198 已通过）。
-- [ ] 合并后清理 `.worktrees/feat-breath-patterns` 与本地分支。
+- [ ] 协调者审阅 `feat/practice-sessions`（worktree `.worktrees/feat-practice-sessions`，基线 `d108017`）；分支未 push、未合并、未创建 PR。
+- [ ] 真机验收：iPhone Safari **未验证**（无设备）——启动、后台切换、暂停恢复、至少 10 分钟运行。
+- [ ] 真机验收：Android Chrome **未验证**（无设备）——同上。
+- [ ] 审阅后由协调者决定合并/PR，并清理 worktree 与本地分支。
 
-## 已完成（近期）
+## 已完成（v1.1 练习预设与会话闭环）
 
-- [x] CodeRabbit 4 项功能修复：矮屏菜单、提示文案、旧 cue 取消、暂停首段吸气（`af7bd22`…`6905223`）。
-- [x] 推送 `feat/breath-patterns` 并创建 PR #5。
-- [x] 审阅修复：对话框「恢复默认」立即保存并重启（`1e10bfb`）。
-- [x] 四阶段引擎、八种预设、微调对话框、持久化、屏息静音、测试与单文件构建。
+- [x] Task 1：练习预设与配置校验（`src/config/practices.js`、`tests/practices.test.mjs`、`scripts/check.mjs`），含坏预设红证与恢复。
+- [x] Task 2：会话状态机与跨 run 轮次统计（`src/session.js`、`tests/session.test.mjs`）。
+- [x] Task 3：自由进入接入统一会话（`src/main.js`），暂停同步与唯一自动结束 timeout。
+- [x] Task 4：首屏三个预设、继续上次与响应式布局（`index.html`、`src/ui/ui.js`、`src/main.js`、`src/style.css`）。
+- [x] Task 5：结束统计格式化、结束页、再来一次与继续聆听（测试、`src/config/practices.js`、`index.html`、`src/ui/ui.js`、`src/main.js`、`src/style.css`）。
+- [x] Task 6：README 更新与单文件构建 `forest-breath.html`（763177 bytes）。
+- [x] Task 7：门禁与真实浏览器 7 场景验收（含构建版、390×844、844×390、键盘、控制台 0/0）；`npm run check`、`npm test`（152/152）、`npm run build`、`git diff --check main..HEAD` 全部通过。
+- [x] 更新 HANDOFF.md 与 TASKS.md。
