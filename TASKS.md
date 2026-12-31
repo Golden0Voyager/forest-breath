@@ -2,10 +2,10 @@
 
 ## 待审阅 / 待验收
 
-- [ ] 协调者审阅 `feat/practice-sessions`（worktree `.worktrees/feat-practice-sessions`，基线 `d108017`）；分支未 push、未合并、未创建 PR。
+- [ ] 审阅 PR #6（`feat/practice-sessions`，worktree `.worktrees/feat-practice-sessions`，基线 `d108017`）并等待 CI。
 - [ ] 真机验收：iPhone Safari **未验证**（无设备）——启动、后台切换、暂停恢复、至少 10 分钟运行。
 - [ ] 真机验收：Android Chrome **未验证**（无设备）——同上。
-- [ ] 审阅后由协调者决定合并/PR，并清理 worktree 与本地分支。
+- [ ] PR #6 合入后清理 worktree 与本地/远端分支。
 
 ## 已完成（v1.1 练习预设与会话闭环）
 
