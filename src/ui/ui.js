@@ -2,7 +2,7 @@
 // 只负责 DOM，不直接碰音频与三维世界——通过 handlers 回调交给 main.js。
 
 import { SCENES, LAYERS, BREATH_PATTERNS } from '../config/scenes.js';
-import { PRACTICE_PRESETS, practiceDescription } from '../config/practices.js';
+import { PRACTICE_PRESETS, practiceDescription, formatPracticeTime, formatBreathRounds } from '../config/practices.js';
 import {
   PHASE_NAMES,
   PHASE_ORDER,
@@ -86,6 +86,10 @@ export class UI {
       tuneCancel: $('tune-cancel'),
       tuneApply: $('tune-apply'),
       tuneClose: $('tune-close'),
+      endElapsed: $('end-elapsed'),
+      endRoundsRow: $('end-rounds-row'),
+      endRounds: $('end-rounds'),
+      endBreathRounds: $('end-breath-rounds'),
     };
     this._buildPractices();
     this._buildScenes();
@@ -363,6 +367,18 @@ export class UI {
   }
 
   showEnd(summary) {
+    this.el.endElapsed.textContent = formatPracticeTime(summary?.elapsedSeconds ?? 0);
+    const rounds = summary?.totalRounds ?? 0;
+    const hasBreath = rounds > 0;
+    this.el.endRoundsRow.hidden = !hasBreath;
+    this.el.endBreathRounds.hidden = !hasBreath;
+    if (hasBreath) {
+      this.el.endRounds.textContent = String(rounds);
+      this.el.endBreathRounds.textContent = formatBreathRounds(summary.breathRounds);
+    } else {
+      this.el.endRounds.textContent = '0';
+      this.el.endBreathRounds.textContent = '';
+    }
     this.el.end.hidden = false;
   }
 
