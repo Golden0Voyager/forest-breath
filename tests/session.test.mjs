@@ -207,3 +207,12 @@ test('configure 更新场景与呼吸并清空 presetId，时长保留', () => {
   // 仅微调当前呼吸设置不调用 configure，presetId 保持
   assert.equal(s.config.presetId, 'sleepExhale');
 });
+
+test('无呼吸引导时 summary 轮次为 0 且 breathRounds 为空', () => {
+  const s = new PracticeSession();
+  s.start(config({ breathId: null }), 0);
+  const summary = s.finish(5000);
+  assert.equal(summary.totalRounds, 0);
+  assert.deepEqual(summary.breathRounds, {});
+  assert.equal(summary.config.breathId, null);
+});
