@@ -397,7 +397,7 @@ function finish() {
     endTimer = 0;
     if (epoch !== endEpoch || session.status !== 'ending') return;
     session.completeEnding();
-    ui.showEnd();
+    ui.showEnd(summary);
   }, 22000);
 }
 
