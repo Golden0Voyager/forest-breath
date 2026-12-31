@@ -1,12 +1,12 @@
 # HANDOFF · v1.1 练习预设与会话闭环
 
 更新：2026-12-31 · PracticeSessions 实施子 agent
-状态：分支已推送并创建 PR #6，待审阅与 CI；未合并。
+状态：PR #6 已合并入 `main` 并发布 `v1.1.0`；worktree 与本地/远端功能分支已清理。
 
 ## Current State
 
-- 分支：`feat/practice-sessions`，worktree `.worktrees/feat-practice-sessions`，基线 `main` / `d108017110118c3a4b265578ff072e54d012bb9c`。
-- PR：https://github.com/Golden0Voyager/forest-breath/pull/6（base `main`）。
+- 主线：`main`（PR #6 已合并：https://github.com/Golden0Voyager/forest-breath/pull/6）。
+- 发布：tag `v1.1.0` + GitHub Release；worktree `.worktrees/feat-practice-sessions` 与本地/远端 `feat/practice-sessions` 已删除。
 - 实现范围：
   - `src/config/practices.js`：三个练习预设（quickRelax=bamboo/relax/5、squareFocus=birch/square/10、sleepExhale=pine/longExhale/20）、`SESSION_MINUTES`、`normalizeLastSession`、显示/时间/轮次格式化。
   - `src/session.js`：`PracticeSession` 状态机（idle → running ↔ paused → ending → ended）、有效练习时间、从当下重新倒计时、跨 run 轮次统计、幂等 finish。
@@ -51,11 +51,9 @@
 
 ## Blockers & Waiting Chains
 
-- 等待 PR #6 审阅与 CI；未合并，worktree 与分支保留。
-- 真机验收待有设备后执行。
+- 真机验收待有设备后执行（iPhone Safari / Android Chrome 未验证）。
 
 ## Exact Next Step
 
-1. 等待 PR #6 的 CI 与审阅（`ci.yml`：check + build）。
-2. 有设备时按真机门槛补验 iPhone Safari / Android Chrome。
-3. 通过后合入 `main`，并按 relay-baton 清理 worktree 与本地/远端分支。
+1. 有设备时按真机门槛补验 iPhone Safari / Android Chrome。
+2. 后续功能（PWA、新呼吸模式等）另开分支。
