@@ -98,6 +98,8 @@ export class PracticeSession {
 
   /** 每次引导启动/重启递增 runId，统计只认当前 run。 */
   beginBreathRun(runId, breathId) {
+    // 首次使用即建键，保证结束页按模式首次使用顺序展示（零轮模式由格式化函数跳过）。
+    if (!Object.hasOwn(this._breathRounds, breathId)) this._breathRounds[breathId] = 0;
     this._run = { id: runId, breathId, lastRound: 0 };
   }
 
