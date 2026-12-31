@@ -7,6 +7,7 @@ import { World } from './scene/world.js';
 import { UI } from './ui/ui.js';
 import { BreathGuide, defaultSettings, normalizeSettings, rhythmLabel } from './breath.js';
 import { PracticeSession } from './session.js';
+import { configFromPreset, normalizeLastSession } from './config/practices.js';
 
 const params = new URLSearchParams(location.search);
 const STORE_KEY = 'forest-breath:v1';
@@ -29,6 +30,7 @@ function saveStore(patch) {
 }
 
 const store = loadStore();
+let lastSession = normalizeLastSession(store.lastSession);
 
 /** 读取每种模式的微调设置；旧版本没有 breathPatterns 字段时全部回退默认。 */
 function loadBreathSettings() {
@@ -101,6 +103,13 @@ const ui = new UI({
   onStart() {
     start();
   },
+  onPractice(id) {
+    const config = configFromPreset(id);
+    if (config) startPractice(config);
+  },
+  onLastSession() {
+    if (lastSession) startPractice({ ...lastSession });
+  },
   onScene(id) {
     switchScene(id);
   },
@@ -143,19 +152,20 @@ try {
 
 ui.selectIntro(current.id);
 ui.setBreathCatalog(breathCatalog());
+ui.setLastSession(lastSession);
 
 /** 有效定时练习才写入 lastSession；自由进入与不限时聆听不覆盖上次记录。 */
 function rememberSession() {
   const c = session.config;
   if (!c || !(c.minutes > 0)) return;
-  saveStore({
-    lastSession: {
-      presetId: c.presetId,
-      sceneId: c.sceneId,
-      breathId: c.breathId,
-      minutes: c.minutes,
-    },
-  });
+  lastSession = {
+    presetId: c.presetId,
+    sceneId: c.sceneId,
+    breathId: c.breathId,
+    minutes: c.minutes,
+  };
+  saveStore({ lastSession });
+  ui.setLastSession(lastSession);
 }
 
 function cancelSessionFinish() {
