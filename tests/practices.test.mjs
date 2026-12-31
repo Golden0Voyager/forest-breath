@@ -134,6 +134,7 @@ test('formatPracticeTime 输出 mm:ss，负值按 0，分钟可超过 99', () =>
 test('formatBreathRounds 按插入顺序输出分模式轮次，空对象返回空串', () => {
   assert.equal(formatBreathRounds({ square: 8, coherent: 3 }), '方形呼吸 8 轮 · 共振呼吸 3 轮');
   assert.equal(formatBreathRounds({ coherent: 1 }), '共振呼吸 1 轮');
+  assert.equal(formatBreathRounds({ square: 0, coherent: 3 }), '共振呼吸 3 轮');
   assert.equal(formatBreathRounds({}), '');
   assert.equal(formatBreathRounds(null), '');
 });
