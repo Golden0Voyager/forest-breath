@@ -7,6 +7,8 @@ import {
   configFromPreset,
   normalizeLastSession,
   practiceDescription,
+  formatPracticeTime,
+  formatBreathRounds,
 } from '../src/config/practices.js';
 import { SCENES, BREATH_PATTERNS } from '../src/config/scenes.js';
 
@@ -118,4 +120,20 @@ test('normalizeLastSession 对非法或缺失字段整条回退 null', () => {
   for (const raw of invalid) {
     assert.equal(normalizeLastSession(raw), null, `应回退 null：${JSON.stringify(raw) ?? String(raw)}`);
   }
+});
+
+test('formatPracticeTime 输出 mm:ss，负值按 0，分钟可超过 99', () => {
+  assert.equal(formatPracticeTime(0), '00:00');
+  assert.equal(formatPracticeTime(-5), '00:00');
+  assert.equal(formatPracticeTime(59.9), '00:59');
+  assert.equal(formatPracticeTime(600.9), '10:00');
+  assert.equal(formatPracticeTime(6000), '100:00');
+  assert.equal(formatPracticeTime(3599), '59:59');
+});
+
+test('formatBreathRounds 按插入顺序输出分模式轮次，空对象返回空串', () => {
+  assert.equal(formatBreathRounds({ square: 8, coherent: 3 }), '方形呼吸 8 轮 · 共振呼吸 3 轮');
+  assert.equal(formatBreathRounds({ coherent: 1 }), '共振呼吸 1 轮');
+  assert.equal(formatBreathRounds({}), '');
+  assert.equal(formatBreathRounds(null), '');
 });
