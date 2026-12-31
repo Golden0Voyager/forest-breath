@@ -52,3 +52,23 @@ export function practiceDescription(config) {
   parts.push(config.minutes > 0 ? `${config.minutes} 分钟` : '不限时');
   return parts.join(' · ');
 }
+
+/** 结束页实际练习时间：mm:ss，负值按 0，分钟可超过 99。 */
+export function formatPracticeTime(seconds) {
+  const total = Math.max(0, Math.floor(Number.isFinite(seconds) ? seconds : 0));
+  const minutes = Math.floor(total / 60);
+  const secs = total % 60;
+  return `${String(minutes).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
+/** 结束页分模式轮次：按对象插入顺序输出，例如「方形呼吸 8 轮 · 共振呼吸 3 轮」。 */
+export function formatBreathRounds(breathRounds) {
+  if (!breathRounds || typeof breathRounds !== 'object') return '';
+  const parts = [];
+  for (const [id, rounds] of Object.entries(breathRounds)) {
+    if (!(rounds > 0)) continue;
+    const pattern = BREATH_PATTERNS.find((p) => p.id === id);
+    parts.push(`${pattern ? pattern.name : id} ${rounds} 轮`);
+  }
+  return parts.join(' · ');
+}
