@@ -1,11 +1,12 @@
 # HANDOFF · v1.1 练习预设与会话闭环
 
 更新：2026-12-31 · PracticeSessions 实施子 agent
-状态：实现与桌面浏览器验收完成，待在功能分支审阅；未 push、未合并、未创建 PR。
+状态：分支已推送并创建 PR #6，待审阅与 CI；未合并。
 
 ## Current State
 
 - 分支：`feat/practice-sessions`，worktree `.worktrees/feat-practice-sessions`，基线 `main` / `d108017110118c3a4b265578ff072e54d012bb9c`。
+- PR：https://github.com/Golden0Voyager/forest-breath/pull/6（base `main`）。
 - 实现范围：
   - `src/config/practices.js`：三个练习预设（quickRelax=bamboo/relax/5、squareFocus=birch/square/10、sleepExhale=pine/longExhale/20）、`SESSION_MINUTES`、`normalizeLastSession`、显示/时间/轮次格式化。
   - `src/session.js`：`PracticeSession` 状态机（idle → running ↔ paused → ending → ended）、有效练习时间、从当下重新倒计时、跨 run 轮次统计、幂等 finish。
@@ -44,11 +45,11 @@
 
 ## Blockers & Waiting Chains
 
-- 等待协调者审阅本功能分支；未 push、未合并、未创建 PR，worktree 与分支保留。
+- 等待 PR #6 审阅与 CI；未合并，worktree 与分支保留。
 - 真机验收待有设备后执行。
 
 ## Exact Next Step
 
-1. 在 `.worktrees/feat-practice-sessions` 审阅 `git log --oneline main..HEAD` 与 diff。
+1. 等待 PR #6 的 CI 与审阅（`ci.yml`：check + build）。
 2. 有设备时按真机门槛补验 iPhone Safari / Android Chrome。
-3. 协调者决定集成方式；本分支未 push。
+3. 通过后合入 `main`，并按 relay-baton 清理 worktree 与本地/远端分支。
