@@ -62,8 +62,17 @@
         <p class="intro-kicker">森林冥想</p>
         <h1 id="intro-title" class="intro-title">林间静听</h1>
         <p class="intro-lead">走进一片会呼吸的森林。树叶随风沙沙作响，鸟鸣与溪流就在耳边；声音起伏时，树冠、光影与萤火也一起起伏。</p>
+        <section class="practices" aria-labelledby="practice-title">
+          <h2 id="practice-title" class="intro-section-title">一键练习</h2>
+          <button id="btn-last-session" class="last-session" type="button" hidden>
+            <span class="last-session-title">继续上次练习</span>
+            <span id="last-session-description" class="last-session-desc"></span>
+          </button>
+          <div id="practice-list" class="practice-list" role="group" aria-label="练习预设"></div>
+        </section>
+        <h2 class="intro-section-title">或选择一片森林</h2>
         <div id="intro-scenes" class="intro-scenes" role="radiogroup" aria-label="选择一片森林"></div>
-        <button id="btn-start" class="start" type="button">进入森林</button>
+        <button id="btn-start" class="start" type="button">自由进入</button>
         <p id="intro-note" class="intro-note">建议佩戴耳机 · 声音为实时合成，无需联网</p>
       </div>
     </section>
