@@ -6,6 +6,7 @@ import { AudioEngine } from './audio/engine.js';
 import { World } from './scene/world.js';
 import { UI } from './ui/ui.js';
 import { BreathGuide, defaultSettings, normalizeSettings, rhythmLabel } from './breath.js';
+import { PracticeSession } from './session.js';
 
 const params = new URLSearchParams(location.search);
 const STORE_KEY = 'forest-breath:v1';
@@ -80,11 +81,12 @@ let world = null;
 let current = sceneById(params.get('scene') || store.scene);
 let breathId = null;
 let started = false;
-let paused = false;
-let pausedAt = 0;
-let ending = false;
-let timerEnd = 0;
-let lastTimerMin = 0;
+let breathRunId = 0;
+const session = new PracticeSession();
+let finishTimer = 0;
+let finishEpoch = 0;
+let endTimer = 0;
+let endEpoch = 0;
 
 /** 画面与呼吸都跟着声音时钟走：暂停时一起停，帧率再低音画也不会错位。 */
 const clock = () => (engine.started ? engine.now : performance.now() / 1000);
@@ -142,48 +144,144 @@ try {
 ui.selectIntro(current.id);
 ui.setBreathCatalog(breathCatalog());
 
+/** 有效定时练习才写入 lastSession；自由进入与不限时聆听不覆盖上次记录。 */
+function rememberSession() {
+  const c = session.config;
+  if (!c || !(c.minutes > 0)) return;
+  saveStore({
+    lastSession: {
+      presetId: c.presetId,
+      sceneId: c.sceneId,
+      breathId: c.breathId,
+      minutes: c.minutes,
+    },
+  });
+}
+
+function cancelSessionFinish() {
+  finishEpoch++;
+  if (finishTimer) {
+    clearTimeout(finishTimer);
+    finishTimer = 0;
+  }
+}
+
+/** 按会话剩余时间安排唯一结束 timeout；代数令牌保证旧回调不会结束新练习。 */
+function scheduleSessionFinish() {
+  cancelSessionFinish();
+  if (session.status !== 'running') return;
+  const left = session.remaining(performance.now());
+  if (left === null) return;
+  const epoch = finishEpoch;
+  finishTimer = setTimeout(() => {
+    finishTimer = 0;
+    if (epoch !== finishEpoch || session.status !== 'running') return;
+    checkSession(performance.now());
+    if (session.status === 'running') scheduleSessionFinish();
+  }, Math.max(0, left * 1000));
+}
+
+/** 每帧与回到前台时更新倒计时显示并补查到期的会话。 */
+function checkSession(now) {
+  if (session.status !== 'running' && session.status !== 'paused') return;
+  const left = session.remaining(now);
+  if (left === null) return;
+  ui.setTimerLeft(left);
+  if (left <= 0 && session.status === 'running') finish();
+}
+
+/** 统一启动路径：预设、继续上次与自由进入都从原用户点击调用栈里启动音频。 */
+function startPractice(config) {
+  if (!world) return;
+  const fresh = !started;
+  if (fresh) {
+    if (!engine.start()) {
+      ui.showFatal('当前浏览器无法启用 Web Audio，请换用新版浏览器或检查静音与隐私设置。');
+      return;
+    }
+    started = true;
+    engine.setMaster(store.master ?? 0.8);
+  }
+  const now = performance.now();
+  endEpoch++;
+  if (endTimer) {
+    clearTimeout(endTimer);
+    endTimer = 0;
+  }
+  cancelSessionFinish();
+  ui.hideEnd();
+  session.start(config, now);
+
+  const sc = sceneById(config.sceneId);
+  current = sc;
+  if (world) world.paused = false;
+  engine.setScene(sc.id, { instant: fresh });
+  if (fresh) {
+    ui.setScene(sc, engine.levels, engine.wind, engine.master);
+    ui.showMain();
+    world.setScene(sc);
+    saveStore({ scene: sc.id });
+    setTimeout(() => ui.toast('轻点树木，听落叶与颂钵 · 拖动可环顾四周', 5200), 2600);
+  } else {
+    world.setScene(sc);
+    ui.setScene(sc, sc.audio.layers, sc.audio.wind, engine.master);
+    engine.fadeTo(1, 6);
+    world.fadeIn(6);
+    saveStore({ scene: sc.id });
+  }
+
+  applyBreath(config.breathId, { persist: false });
+  ui.setPlaying(true);
+  ui.setTimer(config.minutes);
+  if (config.minutes > 0) ui.setTimerLeft(session.remaining(now));
+  scheduleSessionFinish();
+  rememberSession();
+}
+
 function start() {
   if (started || !world) return;
-  if (!engine.start()) {
-    ui.showFatal('当前浏览器无法启用 Web Audio，请换用新版浏览器或检查静音与隐私设置。');
-    return;
-  }
-  started = true;
-  engine.setMaster(store.master ?? 0.8);
-  engine.setScene(current.id, { instant: true });
-  ui.setScene(current, engine.levels, engine.wind, engine.master);
-  ui.showMain();
-  world.setScene(current);
-  saveStore({ scene: current.id });
-  if (store.breath) setBreath(store.breath);
-  setTimeout(() => ui.toast('轻点树木，听落叶与颂钵 · 拖动可环顾四周', 5200), 2600);
+  const savedBreath = BREATH_PATTERNS.some((p) => p.id === store.breath) ? store.breath : null;
+  startPractice({
+    presetId: null,
+    sceneId: current.id,
+    breathId: savedBreath,
+    minutes: 0,
+  });
 }
 
 function switchScene(id) {
   const sc = sceneById(id);
-  if (ending || !world || sc.id === current.id) return;
+  const status = session.status;
+  if (status === 'ending' || status === 'ended' || !world || sc.id === current.id) return;
   current = sc;
   world.setScene(sc);
   if (started) engine.setScene(sc.id);
   ui.setScene(sc, sc.audio.layers, sc.audio.wind, engine.master);
   saveStore({ scene: sc.id });
+  if (started && session.config) {
+    session.configure({ sceneId: sc.id, breathId });
+    rememberSession();
+  }
 }
 
 function togglePlay() {
-  if (!started || ending) return;
-  paused = !paused;
+  if (!started || session.status === 'idle' || session.status === 'ending' || session.status === 'ended') return;
+  const now = performance.now();
+  if (session.status === 'paused') session.resume(now);
+  else session.pause(now);
+  const paused = session.status === 'paused';
   if (world) world.paused = paused;
   if (paused) {
-    pausedAt = performance.now();
     engine.pause();
+    scheduleSessionFinish();
   } else {
-    if (timerEnd) timerEnd += performance.now() - pausedAt;
     engine.resume();
     if (pendingCue) {
       const next = pendingCue;
       pendingCue = null;
       playBreathCue(next.phase, next.dur);
     }
+    scheduleSessionFinish();
   }
   ui.setPlaying(!paused);
 }
@@ -199,14 +297,19 @@ function breathCatalog() {
 }
 
 function startBreathGuide(p) {
+  // 先同步旧 guide 已完成的轮次，再停止它并开启新 run。
+  session.updateBreath(breathRunId, breath.round);
   stopBreathCue();
+  breathRunId += 1;
   breath.start(p, breathSettings[p.id], clock());
+  session.beginBreathRun(breathRunId, p.id);
 }
 
-function setBreath(id, { persist = true } = {}) {
+function applyBreath(id, { persist = true } = {}) {
   const p = BREATH_PATTERNS.find((x) => x.id === id) || null;
   if (!p) {
     breathId = null;
+    session.updateBreath(breathRunId, breath.round);
     stopBreathCue();
     breath.stop();
     ui.setBreath(null);
@@ -218,6 +321,14 @@ function setBreath(id, { persist = true } = {}) {
   ui.setBreath(p.id);
   ui.setBreathCatalog(breathCatalog());
   if (persist) saveStore({ breath: p.id });
+}
+
+function setBreath(id, options = {}) {
+  applyBreath(id, options);
+  if (started && session.config) {
+    session.configure({ sceneId: current.id, breathId });
+    rememberSession();
+  }
 }
 
 /** 应用某个模式的微调设置；正在运行时从新的一轮吸气重新开始。 */
@@ -248,39 +359,49 @@ function resetBreath(id) {
 }
 
 function setTimer(min) {
+  if (session.status === 'ending' || session.status === 'ended' || !session.config) return;
+  const now = performance.now();
+  session.setDuration(min, now);
   ui.setTimer(min);
   if (min > 0) {
-    lastTimerMin = min;
-    timerEnd = performance.now() + min * 60000;
-    ui.setTimerLeft(min * 60);
+    ui.setTimerLeft(session.remaining(now));
     ui.toast(`已设定 ${min} 分钟，结束时声音会缓缓淡出`);
-  } else {
-    timerEnd = 0;
   }
+  scheduleSessionFinish();
+  rememberSession();
 }
 
 function finish() {
-  ending = true;
-  timerEnd = 0;
+  if (session.status !== 'running' && session.status !== 'paused') return;
+  // 淡出前先同步最后一帧呼吸轮次，再冻结 summary。
+  session.updateBreath(breathRunId, breath.round);
+  const summary = session.finish(performance.now());
+  if (!summary) return;
+  cancelSessionFinish();
   ui.setTimer(0);
-  setBreath(null, { persist: false });
+  applyBreath(null, { persist: false });
   engine.fadeTo(0, 24);
   world.fadeOut(10);
-  setTimeout(() => {
-    if (ending) ui.showEnd();
+  const epoch = ++endEpoch;
+  endTimer = setTimeout(() => {
+    endTimer = 0;
+    if (epoch !== endEpoch || session.status !== 'ending') return;
+    session.completeEnding();
+    ui.showEnd();
   }, 22000);
 }
 
 function restart(withTimer) {
   ui.hideEnd();
-  ending = false;
-  paused = false;
-  if (world) world.paused = false;
-  ui.setPlaying(true);
-  engine.fadeTo(1, 6);
-  world.fadeIn(6);
-  if (store.breath) setBreath(store.breath);
-  if (withTimer && lastTimerMin > 0) setTimer(lastTimerMin);
+  const prev = session.summary?.config || session.config;
+  const config = prev
+    ? { ...prev }
+    : { presetId: null, sceneId: current.id, breathId: store.breath || null, minutes: 0 };
+  if (!withTimer) {
+    config.minutes = 0;
+    config.presetId = null;
+  }
+  startPractice(config);
 }
 
 // 声音事件 → 画面
@@ -294,7 +415,7 @@ engine.on('thunder', (e) => world?.onThunder(e, audioNow()));
 world?.setScene(current, { instant: true });
 if (world) {
   world.onTap = (x, y) => {
-    if (!started || paused || ending) return;
+    if (!started || session.status !== 'running') return;
     const tree = world.pickTree(x, y);
     if (!tree) return;
     const c = tree.crown;
@@ -305,6 +426,12 @@ if (world) {
   };
   window.addEventListener('resize', () => world.resize());
 }
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  checkSession(performance.now());
+  scheduleSessionFinish();
+});
 
 // 仅 ?fps=1 开启的帧率角标：只读取帧计数与渲染尺寸，不改变 autoQuality 或画质档位
 let hudEl = null;
@@ -337,14 +464,11 @@ function frame(now) {
   last = now;
   const b = breath.update(clock());
   if (b) ui.setBreathState(b);
+  if (breathId) session.updateBreath(breathRunId, breath.round);
   engine.update(world.camera);
   world.update(dt, started ? engine : null);
   ui.setLevel(engine.vis.level);
-  if (timerEnd && !paused && !ending) {
-    const left = (timerEnd - now) / 1000;
-    ui.setTimerLeft(left);
-    if (left <= 0) finish();
-  }
+  checkSession(now);
 }
 if (world) requestAnimationFrame(frame);
 
@@ -363,6 +487,9 @@ window.__forest = {
   },
   get breathSettings() {
     return breathSettings;
+  },
+  get session() {
+    return session;
   },
   start,
   switchScene,
