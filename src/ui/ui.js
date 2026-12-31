@@ -2,6 +2,7 @@
 // 只负责 DOM，不直接碰音频与三维世界——通过 handlers 回调交给 main.js。
 
 import { SCENES, LAYERS, BREATH_PATTERNS } from '../config/scenes.js';
+import { PRACTICE_PRESETS, practiceDescription, formatPracticeTime, formatBreathRounds } from '../config/practices.js';
 import {
   PHASE_NAMES,
   PHASE_ORDER,
@@ -46,12 +47,16 @@ export class UI {
     this.tuneOpener = null;
     this.timerMin = 0;
     this.hidden = false;
+    this.lastSession = null;
     this.el = {
       ui: $('ui'),
       intro: $('intro'),
       end: $('end'),
       dock: $('dock'),
       introScenes: $('intro-scenes'),
+      practiceList: $('practice-list'),
+      btnLastSession: $('btn-last-session'),
+      lastSessionDesc: $('last-session-description'),
       sliders: $('sliders'),
       panel: $('panel'),
       sceneName: $('scene-name'),
@@ -81,13 +86,44 @@ export class UI {
       tuneCancel: $('tune-cancel'),
       tuneApply: $('tune-apply'),
       tuneClose: $('tune-close'),
+      endElapsed: $('end-elapsed'),
+      endRoundsRow: $('end-rounds-row'),
+      endRounds: $('end-rounds'),
+      endBreathRounds: $('end-breath-rounds'),
     };
+    this._buildPractices();
     this._buildScenes();
     this._buildSliders();
     this._buildBreathPop();
     this._buildPops();
     this._bindTune();
     this._bind();
+  }
+
+  _buildPractices() {
+    for (const p of PRACTICE_PRESETS) {
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'practice-card';
+      card.dataset.practice = p.id;
+
+      const name = document.createElement('span');
+      name.className = 'practice-card-name';
+      name.textContent = p.name;
+
+      const desc = document.createElement('span');
+      desc.className = 'practice-card-desc';
+      desc.textContent = practiceDescription({
+        presetId: p.id,
+        sceneId: p.sceneId,
+        breathId: p.breathId,
+        minutes: p.minutes,
+      });
+
+      card.append(name, desc);
+      card.addEventListener('click', () => this.h.onPractice(p.id));
+      this.el.practiceList.appendChild(card);
+    }
   }
 
   _buildScenes() {
@@ -247,6 +283,7 @@ export class UI {
   _bind() {
     const e = this.el;
     $('btn-start').addEventListener('click', () => this.h.onStart(this.selected));
+    e.btnLastSession.addEventListener('click', () => this.h.onLastSession());
     e.btnPlay.addEventListener('click', () => this.h.onPlay());
     e.btnBreath.addEventListener('click', () => this.togglePop('breath'));
     e.btnTimer.addEventListener('click', () => this.togglePop('timer'));
@@ -319,10 +356,26 @@ export class UI {
   showFatal(msg) {
     $('intro-note').textContent = msg;
     $('intro-note').classList.add('warn');
-    $('btn-start').disabled = true;
+    for (const b of this.el.intro.querySelectorAll('button')) b.disabled = true;
   }
 
-  showEnd() {
+  /** 存在有效上次练习时显示「继续上次练习」，否则隐藏。 */
+  setLastSession(config) {
+    this.lastSession = config || null;
+    this.el.btnLastSession.hidden = !config;
+    this.el.lastSessionDesc.textContent = config ? practiceDescription(config) : '';
+  }
+
+  /** 是否展示呼吸统计由本次是否启用呼吸引导决定，引导中完成 0 轮也显示总轮次。 */
+  showEnd(summary) {
+    this.el.endElapsed.textContent = formatPracticeTime(summary?.elapsedSeconds ?? 0);
+    const rounds = summary?.totalRounds ?? 0;
+    const hasBreath = summary?.config?.breathId != null;
+    const modeRounds = formatBreathRounds(summary?.breathRounds);
+    this.el.endRoundsRow.hidden = !hasBreath;
+    this.el.endBreathRounds.hidden = !modeRounds;
+    this.el.endRounds.textContent = String(rounds);
+    this.el.endBreathRounds.textContent = modeRounds;
     this.el.end.hidden = false;
   }
 
