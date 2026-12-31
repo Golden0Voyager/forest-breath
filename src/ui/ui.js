@@ -366,19 +366,16 @@ export class UI {
     this.el.lastSessionDesc.textContent = config ? practiceDescription(config) : '';
   }
 
+  /** 是否展示呼吸统计由本次是否启用呼吸引导决定，引导中完成 0 轮也显示总轮次。 */
   showEnd(summary) {
     this.el.endElapsed.textContent = formatPracticeTime(summary?.elapsedSeconds ?? 0);
     const rounds = summary?.totalRounds ?? 0;
-    const hasBreath = rounds > 0;
+    const hasBreath = summary?.config?.breathId != null;
+    const modeRounds = formatBreathRounds(summary?.breathRounds);
     this.el.endRoundsRow.hidden = !hasBreath;
-    this.el.endBreathRounds.hidden = !hasBreath;
-    if (hasBreath) {
-      this.el.endRounds.textContent = String(rounds);
-      this.el.endBreathRounds.textContent = formatBreathRounds(summary.breathRounds);
-    } else {
-      this.el.endRounds.textContent = '0';
-      this.el.endBreathRounds.textContent = '';
-    }
+    this.el.endBreathRounds.hidden = !modeRounds;
+    this.el.endRounds.textContent = String(rounds);
+    this.el.endBreathRounds.textContent = modeRounds;
     this.el.end.hidden = false;
   }
 
