@@ -6,6 +6,7 @@ import { SPECIES } from '../src/scene/forest.js';
 import { LEAF_VOICES } from '../src/audio/layers.js';
 import { BIRD_VOICES } from '../src/audio/voices.js';
 import { BREATH_LIMITS, LINKED_SQUARE_LIMIT, PROGRESSION, defaultSettings } from '../src/breath.js';
+import { PRACTICE_PRESETS, SESSION_MINUTES, configFromPreset } from '../src/config/practices.js';
 
 const errors = [];
 const ids = new Set();
@@ -86,8 +87,18 @@ for (const p of BREATH_PATTERNS) {
   }
 }
 
+const presetIds = new Set();
+for (const p of PRACTICE_PRESETS) {
+  if (presetIds.has(p.id)) errors.push(`练习预设 id 重复：${p.id}`);
+  presetIds.add(p.id);
+  if (!ids.has(p.sceneId)) errors.push(`练习预设 ${p.id} 的场景未知：${p.sceneId}`);
+  if (!breathIds.has(p.breathId)) errors.push(`练习预设 ${p.id} 的呼吸节奏未知：${p.breathId}`);
+  if (!SESSION_MINUTES.includes(p.minutes)) errors.push(`练习预设 ${p.id} 的时长非法：${p.minutes}`);
+  if (!configFromPreset(p.id)) errors.push(`练习预设 ${p.id} 无法转换为启动配置`);
+}
+
 if (errors.length) {
   console.error(errors.join('\n'));
   process.exit(1);
 }
-console.log(`配置自检通过：${SCENES.length} 个场景、${LAYERS.length} 个声部、${BREATH_PATTERNS.length} 种呼吸节奏`);
+console.log(`配置自检通过：${SCENES.length} 个场景、${LAYERS.length} 个声部、${BREATH_PATTERNS.length} 种呼吸节奏、${PRACTICE_PRESETS.length} 个练习预设`);
