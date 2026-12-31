@@ -333,5 +333,3 @@ Run: `git status --short`、`git worktree list`、`git log --oneline main..HEAD`
 Expected: 所有需要的文件均已独立提交，没有测试日志、截图或临时脚本残留。
 
 按交付简报返回文件与提交、门禁输出、红绿证据、工作区状态和交接摘要。保持分支与 worktree，等待协调者决定集成。
-
-
