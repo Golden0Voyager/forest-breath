@@ -208,6 +208,28 @@ test('configure 更新场景与呼吸并清空 presetId，时长保留', () => {
   assert.equal(s.config.presetId, 'sleepExhale');
 });
 
+test('分模式轮次按首次使用顺序记录，零轮模式保留位置', () => {
+  const s = new PracticeSession();
+  s.start(config({ breathId: 'square' }), 0);
+  s.beginBreathRun(1, 'square');
+  s.beginBreathRun(2, 'coherent');
+  s.updateBreath(2, 2);
+  s.beginBreathRun(3, 'square');
+  s.updateBreath(3, 3);
+  const summary = s.finish(10000);
+  assert.deepEqual(Object.keys(summary.breathRounds), ['square', 'coherent']);
+  assert.equal(summary.totalRounds, 5);
+
+  const s2 = new PracticeSession();
+  s2.start(config({ breathId: 'square' }), 0);
+  s2.beginBreathRun(1, 'square');
+  s2.beginBreathRun(2, 'coherent');
+  s2.updateBreath(2, 1);
+  const sum2 = s2.finish(5000);
+  assert.deepEqual(sum2.breathRounds, { square: 0, coherent: 1 });
+  assert.equal(sum2.totalRounds, 1);
+});
+
 test('无呼吸引导时 summary 轮次为 0 且 breathRounds 为空', () => {
   const s = new PracticeSession();
   s.start(config({ breathId: null }), 0);
