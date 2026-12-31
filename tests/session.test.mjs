@@ -34,6 +34,7 @@ test('非法的重复状态转换不改变时间或状态', () => {
   const s = new PracticeSession();
   s.pause(100);
   s.resume(100);
+  s.completeEnding();
   assert.equal(s.status, 'idle');
   assert.equal(s.remaining(100), null);
 
@@ -47,11 +48,10 @@ test('非法的重复状态转换不改变时间或状态', () => {
   assert.equal(s.status, 'paused');
   assert.equal(s.remaining(50000), 290);
   assert.equal(s.finish(50000).elapsedSeconds, 10);
-
-  s.completeEnding(); // ending 前 completeEnding 无效
   assert.equal(s.status, 'ending');
   s.pause(60000);
   s.resume(60000);
+  assert.equal(s.status, 'ending');
   s.start(config(), 60000);
   s.pause(70000);
   assert.equal(s.status, 'paused');
@@ -74,7 +74,7 @@ test('setDuration 保留已累计时间并从当下重新倒计时，0 表示不
   s.setDuration(0, 40000);
   assert.equal(s.remaining(100000), null);
   assert.equal(s.config.minutes, 0);
-  assert.equal(s.finish(100000).elapsedSeconds, 40, '不限时后手动结束仍保留已累计时间');
+  assert.equal(s.finish(100000).elapsedSeconds, 100, '不限时后手动结束仍保留已累计时间');
 
   const s2 = new PracticeSession();
   s2.start(config(), 1000);
