@@ -159,3 +159,13 @@ test('composer 初始化与 bloom 质量标志语义一致（_syncBloomFlag 跟�
   assert.ok(mainSrc.includes('world.paused = paused'), 'main.js togglePlay 必须把暂停状态同步到 world.paused');
   assert.ok(mainSrc.includes('world.paused = false'), 'main.js restart 必须把 world.paused 复位为 false');
 });
+
+test('_applyScene 仅对竹林启用滑翔滚叶', () => {
+  const src = World.prototype._applyScene.toString();
+  const assignment = "f.uFallBamboo.value = vis.species === 'bamboo' ? 1 : 0;";
+  const at = src.indexOf(assignment);
+  assert.ok(at >= 0, '_applyScene 必须按 vis.species 设置 uFallBamboo');
+  const uniformsAt = src.indexOf('const f = M.falling.uniforms;');
+  const speedAt = src.indexOf('f.uFallSpeed.value = vis.fall.speed;');
+  assert.ok(at > uniformsAt && at < speedAt, '竹种开关必须与落叶 uniforms 一起更新');
+});
