@@ -212,43 +212,75 @@ uniform float uFallRadius;
 uniform float uFallActive;
 uniform float uFallCount;
 uniform float uFallSize;
+uniform float uFallBamboo;
 uniform float uAspect;
 ${LEAF_VARYINGS}
 void main() {
   float speed = uFallSpeed * (0.7 + 0.6 * aSeed.w);
+  if (uFallBamboo > 0.5) speed *= 0.78;
   vec3 center;
   float visible = 1.0;
   float spin;
   if (aBurst.w < 0.0) {
     float cyc = uTime * speed + aSeed.z * 37.0;
     float life = fract(cyc / uFallRange);
-    float swayA = sin(cyc * 0.9 + aSeed.x * 20.0) * 0.7 + sin(cyc * 2.3 + aSeed.z * 9.0) * 0.25;
-    float drift = life * uFallRange * (0.1 + 0.55 * uGust) * (0.3 + 0.7 * uWind);
     vec2 xz = vec2(aSeed.x, aSeed.y) * 2.0 - 1.0;
-    center = vec3(
-      xz.x * uFallRadius + uWindDir.x * drift + swayA * uWindDir.y * 0.6,
-      uFallTop - life * uFallRange,
-      xz.y * uFallRadius + uWindDir.y * drift - swayA * uWindDir.x * 0.6);
+    if (uFallBamboo > 0.5) {
+      float drift = life * uFallRange * (0.08 + 0.35 * uGust) * (0.3 + 0.7 * uWind);
+      float swayA = sin(cyc * 0.55 + aSeed.x * 20.0) * 0.55 + sin(cyc * 1.35 + aSeed.z * 9.0) * 0.14;
+      float swayB = sin(cyc * 0.37 + aSeed.y * 17.0) * 0.25;
+      spin = aSeed.z * 6.2832 + sin(cyc * 0.42 + aSeed.x * 11.0) * 0.4;
+      vec2 forward = normalize(uWindDir + vec2(1e-4));
+      vec2 side = vec2(-forward.y, forward.x);
+      vec2 move = forward * (drift + swayB) + side * swayA;
+      center = vec3(xz.x * uFallRadius + move.x, uFallTop - life * uFallRange, xz.y * uFallRadius + move.y);
+    } else {
+      float swayA = sin(cyc * 0.9 + aSeed.x * 20.0) * 0.7 + sin(cyc * 2.3 + aSeed.z * 9.0) * 0.25;
+      float drift = life * uFallRange * (0.1 + 0.55 * uGust) * (0.3 + 0.7 * uWind);
+      center = vec3(
+        xz.x * uFallRadius + uWindDir.x * drift + swayA * uWindDir.y * 0.6,
+        uFallTop - life * uFallRange,
+        xz.y * uFallRadius + uWindDir.y * drift - swayA * uWindDir.x * 0.6);
+      spin = cyc * 1.7 + aSeed.z * 6.2832;
+    }
     visible = step(fract(aSeed.z * 91.7), uFallActive) * step(float(gl_InstanceID), uFallCount - 0.5);
-    spin = cyc * 1.7 + aSeed.z * 6.2832;
   } else {
     float tau = uTime - aBurst.w;
     float fall = speed * 1.9 * tau;
     float ang = aSeed.x * 6.2832;
     float rad = (0.3 + aSeed.y * 1.7) * (0.4 + min(tau, 3.0) * 0.5);
-    float swayA = sin(tau * 2.2 + aSeed.z * 20.0) * 0.35;
+    float swayA = sin(tau * (uFallBamboo > 0.5 ? 1.2 : 2.2) + aSeed.z * 20.0) * (uFallBamboo > 0.5 ? 0.22 : 0.35);
     center = aBurst.xyz + vec3(
       cos(ang) * rad + uWindDir.x * tau * 0.5 * windStrength() + swayA,
       -fall,
       sin(ang) * rad + uWindDir.y * tau * 0.5 * windStrength());
     visible = step(0.0, tau) * step(0.15, center.y);
-    spin = tau * (2.0 + 3.0 * aSeed.w) + aSeed.z * 6.2832;
+    spin = uFallBamboo > 0.5 ? aSeed.z * 6.2832 + tau * (0.45 + 0.65 * aSeed.w) : tau * (2.0 + 3.0 * aSeed.w) + aSeed.z * 6.2832;
   }
-  vec3 n = normalize(vec3(sin(spin), 0.4 * cos(spin * 0.7), cos(spin)));
+  vec3 n;
+  if (uFallBamboo > 0.5) {
+    n = normalize(vec3(sin(spin) * 0.42, 1.0, cos(spin) * 0.42));
+  } else {
+    n = normalize(vec3(sin(spin), 0.4 * cos(spin * 0.7), cos(spin)));
+  }
   vec3 b = normalize(cross(n, vec3(0.3, 1.0, 0.2)) + vec3(1e-4));
   vec3 t = cross(b, n);
+  if (uFallBamboo > 0.5) {
+    float age = aBurst.w < 0.0 ? uTime * speed : max(uTime - aBurst.w, 0.0);
+    float phase = age * (0.9 + 0.35 * aSeed.w) + aSeed.z * 6.2832;
+    float roll = sin(phase) * 0.9 + sin(phase * 0.43 + aSeed.x * 11.0) * 0.35;
+    float flip = pow(0.5 + 0.5 * sin(age * 0.72 + aSeed.y * 17.0), 8.0);
+    roll += flip * (aSeed.x < 0.5 ? -1.15 : 1.15);
+    float pitch = sin(age * 0.84 + aSeed.y * 13.0) * 0.22;
+    vec3 rolledT = t * cos(roll) - n * sin(roll);
+    vec3 rolledN = n * cos(roll) + t * sin(roll);
+    vec3 pitchedB = b * cos(pitch) + rolledN * sin(pitch);
+    n = rolledN * cos(pitch) - b * sin(pitch);
+    b = pitchedB;
+    t = rolledT;
+  }
   vec3 world = center + (t * position.x + b * position.y * uAspect + n * position.z) * uFallSize;
-  world = center + (world - center) * smoothstep(0.7, 1.9, length(center - cameraPosition));
+  if (uFallBamboo < 0.5) world = center + (world - center) * smoothstep(0.7, 1.9, length(center - cameraPosition));
   if (visible < 0.5) world = vec3(0.0, -1000.0, 0.0);
   vUv = uv;
   vColor = aColor;
@@ -941,6 +973,7 @@ export function createMaterials(shared) {
       uFallActive: V(1),
       uFallCount: V(180),
       uFallSize: V(0.25),
+      uFallBamboo: V(0),
     },
     vertexShader: FALL_VERT,
     fragmentShader: LEAF_FRAG,
