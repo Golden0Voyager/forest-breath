@@ -37,9 +37,15 @@
 
 ```js
 const LEAF_COUNT_RANGE = { maple: [80, 100], birch: [145, 180], bamboo: [40, 40], pine: [62, 80], broadleaf: [90, 120] };
-const MIN_BOX_AREA_FILL = { maple: 0.8, birch: 0.5, bamboo: 0.4, pine: 0.9, broadleaf: 0.9 };
+const MIN_BOX_AREA_FILL = { maple: 0.8, birch: 0.5, bamboo: 0.15, pine: 0.9, broadleaf: 0.9 };
 const TARGET_SPAN = { maple: 0.14, birch: 0.042, bamboo: 0.022, broadleaf: 0.08, pine: 0.088 };
 const BASE_W_RANGE = { maple: [0.88, 1.1], birch: [0.55, 0.74], bamboo: [0.85, 0.95], broadleaf: [0.88, 1.15], pine: [0.85, 1.1] };
+```
+
+把面积断言前的旧注释替换为：
+
+```js
+// 单卡喷雾盒面积总填充率：竹叶按选定疏枝效果保留覆盖下限，其他树种维持原覆盖要求，防止退化成散点。
 ```
 
 在文件末尾新增：
