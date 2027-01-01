@@ -456,18 +456,19 @@ function buildBirchSpray(rng) {
 }
 
 function buildBambooSpray(rng) {
-  const shoots = [-0.85, -0.42, 0.0, 0.42, 0.85].map((ang, i) => ({
+  const shoots = [-0.72, -0.18, 0.32, 0.78].map((ang, i) => ({
     angle: ang,
-    len: 0.78 - Math.abs(i - 2) * 0.06,
-    curve: ang * 0.25,
-    dx0: (i - 2) * 0.02,
+    len: 1.02 - Math.abs(i - 1.5) * 0.06,
+    curve: ang * 0.38,
+    dx0: (i - 1.5) * 0.025,
     altMode: 'fan',
-    mainLeaves: 12,
-    subCount: 2,
-    subLeaves: 5,
-    subLen: 0.2,
-    fanCenter: Math.PI + ang * 0.9,
-    fanWidth: 1.9,
+    mainLeaves: 7,
+    subCount: 1,
+    subLeaves: 3,
+    subLen: 0.26,
+    fanCenter: Math.PI + ang * 0.45,
+    fanWidth: 1.25,
+    tStart: 0.12,
   }));
   return buildSprayGeneric('bamboo', rng, { shoots });
 }

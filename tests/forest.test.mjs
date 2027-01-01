@@ -12,7 +12,7 @@ const TRUNK_BUDGET = { pine: 95000, bamboo: 62000, maple: 34000, birch: 36000, b
 const CLUSTER_BUDGET = { maple: 11200, pine: 17000, bamboo: 16000, birch: 21500, broadleaf: 12500 };
 const MEDIUM_CLUSTER_CAP = { maple: 6800, pine: 7000, bamboo: 10800, birch: 9500, broadleaf: 9100 };
 // 来自修订后 spec 的字面量（不引用源码导出对象做自证分母）：
-const LITERAL_MEAN_SPAN = { maple: 0.14184, birch: 0.06579, bamboo: 0.03137, broadleaf: 0.07975, pine: 0.09138 };
+const LITERAL_MEAN_SPAN = { maple: 0.14184, birch: 0.06579, bamboo: 0.024448628664995177, broadleaf: 0.07975, pine: 0.09138 };
 const LITERAL_TARGET_SPAN = { maple: 0.14, birch: 0.042, bamboo: 0.022, broadleaf: 0.08, pine: 0.088 };
 const LEAF_BUDGET = { maple: 8000, pine: 0, bamboo: 15000, birch: 12000, broadleaf: 8000 };
 

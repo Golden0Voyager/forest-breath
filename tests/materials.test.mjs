@@ -188,3 +188,21 @@ test('BARK_FRAG 松树（uBarkType=1）具有苔藓分支且竹（0）与桦非�
   assert.ok(body.includes('smoothstep') && body.includes('mossW ='), '松苔藓分支须用 smoothstep 计算非零 mossW');
   assert.ok(!body.includes('mossW = 0.0'), '松苔藓分支不得把 mossW 清零');
 });
+
+test('竹叶使用 D 滑翔滚叶且默认不启用', () => {
+  const mat = m.falling;
+  assert.ok(mat.uniforms.uFallBamboo, '缺少 uFallBamboo uniform');
+  assert.equal(mat.uniforms.uFallBamboo.value, 0, '默认必须保持其他树种的原路径');
+  assert.equal(mat.uniforms.uFallStyle, undefined, '不得保留原型风格切换 uniform');
+  const vs = mat.vertexShader;
+  for (const snippet of [
+    'uniform float uFallBamboo;',
+    'if (uFallBamboo > 0.5) speed *= 0.78;',
+    'float roll = sin(phase) * 0.9',
+    'roll += flip * (aSeed.x < 0.5 ? -1.15 : 1.15);',
+    'float pitch = sin(age * 0.84 + aSeed.y * 13.0) * 0.22;',
+    'vec3 rolledT = t * cos(roll) - n * sin(roll);',
+    'if (uFallBamboo < 0.5) world =',
+  ]) assert.ok(vs.includes(snippet), `落叶着色器缺少：${snippet}`);
+  assert.ok(!vs.includes('uFallStyle'), '不得保留原型多风格分支');
+});
