@@ -17,10 +17,10 @@ const TARGET_BW = {
   bamboo: [0.018, 0.025],
   broadleaf: [0.075, 0.105],
 };
-const LEAF_COUNT_RANGE = { maple: [80, 100], birch: [145, 180], bamboo: [95, 125], pine: [62, 80], broadleaf: [90, 120] };
+const LEAF_COUNT_RANGE = { maple: [80, 100], birch: [145, 180], bamboo: [40, 40], pine: [62, 80], broadleaf: [90, 120] };
 const MIN_BOX_AREA_FILL = { maple: 0.8, birch: 0.5, bamboo: 0.4, pine: 0.9, broadleaf: 0.9 };
 const TARGET_SPAN = { maple: 0.14, birch: 0.042, bamboo: 0.022, broadleaf: 0.08, pine: 0.088 };
-const BASE_W_RANGE = { maple: [0.88, 1.1], birch: [0.55, 0.74], bamboo: [0.62, 0.82], broadleaf: [0.88, 1.15], pine: [0.85, 1.1] };
+const BASE_W_RANGE = { maple: [0.88, 1.1], birch: [0.55, 0.74], bamboo: [0.85, 0.95], broadleaf: [0.88, 1.15], pine: [0.85, 1.1] };
 
 const mean = (arr) => arr.reduce((a, b) => a + b, 0) / arr.length;
 
@@ -209,4 +209,12 @@ test('松原语必须是细长分离松针而非掌状阔叶：细长比与 D1 �
   assert.ok(meanElong >= 30, `松针平均细长比 L²/A=${meanElong.toFixed(1)} < 30（宽矛叶焊成掌状叶的根因）`);
   assert.ok(meanNeedleLenM >= 0.07 && meanNeedleLenM <= 0.15, `松针在 D1 卡上的真实针长 ${(meanNeedleLenM * 100).toFixed(1)}cm 不在 7–15cm 物理范围`);
   assert.ok(meanNeedleAvgWm <= 0.0035, `松针平均宽度 ${(meanNeedleAvgWm * 1000).toFixed(2)}mm 超 3.5mm（太宽会合并成叶片）`);
+});
+
+test('竹林采用选定的 B 疏枝布局', () => {
+  const spec = clusterSpec('bamboo');
+  assert.equal(spec.leaves.length, 40, '四条主枝 ×（7 主叶 + 3 侧叶）');
+  assert.equal(spec.twigs.length, 16, '四条主枝各 3 段 + 四条侧枝');
+  assert.ok(Math.abs(spec.meanSpan - 0.024448628664995177) < 1e-12);
+  assert.ok(Math.abs(spec.baseCardW - 0.8998459709725539) < 1e-12);
 });
