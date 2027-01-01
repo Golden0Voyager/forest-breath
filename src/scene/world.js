@@ -678,6 +678,7 @@ export class World {
     f.uTexSize.value = size;
     f.uAlphaTest.value = leafAlpha;
     f.uMipAlphaBoost.value = mipBoost;
+    f.uFallBamboo.value = vis.species === 'bamboo' ? 1 : 0;
     f.uFallSpeed.value = vis.fall.speed;
     f.uFallSize.value = S.fallQuadW ?? ((S.leaf.w[0] + S.leaf.w[1]) / 2);
 
