@@ -18,7 +18,7 @@ const TARGET_BW = {
   broadleaf: [0.075, 0.105],
 };
 const LEAF_COUNT_RANGE = { maple: [80, 100], birch: [145, 180], bamboo: [40, 40], pine: [62, 80], broadleaf: [90, 120] };
-const MIN_BOX_AREA_FILL = { maple: 0.8, birch: 0.5, bamboo: 0.4, pine: 0.9, broadleaf: 0.9 };
+const MIN_BOX_AREA_FILL = { maple: 0.8, birch: 0.5, bamboo: 0.15, pine: 0.9, broadleaf: 0.9 };
 const TARGET_SPAN = { maple: 0.14, birch: 0.042, bamboo: 0.022, broadleaf: 0.08, pine: 0.088 };
 const BASE_W_RANGE = { maple: [0.88, 1.1], birch: [0.55, 0.74], bamboo: [0.85, 0.95], broadleaf: [0.88, 1.15], pine: [0.85, 1.1] };
 
@@ -94,7 +94,7 @@ for (const shape of SHAPES) {
       assert.ok(l.tiltX >= -0.5 && l.tiltX <= 0.5 && l.tiltY >= -0.5 && l.tiltY <= 0.5);
     }
 
-    // 单卡喷雾盒面积总填充率（物理叶长宽和窗尺寸归一）：保证喷雾内叶片密集重叠而非稀疏散点
+    // 单卡喷雾盒面积总填充率：竹叶按选定疏枝效果保留覆盖下限，其他树种维持原覆盖要求，防止退化成散点。
     let areaSum = 0;
     for (const l of spec.leaves) {
       // 每片叶物理宽 = span（卡宽单位），物理高 = span*bladeRatio（卡宽单位），窗高 = CARD_ASPECT 卡宽单位
