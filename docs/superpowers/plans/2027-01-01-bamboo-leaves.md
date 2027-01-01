@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** 将用户选定的 B 疏枝树冠和 D 滑翔滚叶整理为竹林默认生产效果，并通过回归测试、真实 WebGL 和单文件构建验收。
+**Goal:** 将用户选定的 B 疏枝树冠和 D 滑翔滚叶整理为竹林默认生产效果，并通过回归测试和单文件构建验收；完整浏览器验收按用户后续要求跳过。
 
 **Architecture:** `leafspec.js` 继续用 `buildSprayGeneric()` 生成唯一竹簇布局；`materials.js` 在现有实例化落叶顶点着色器中增加竹种路径；`world.js` 只负责按场景设置 `uFallBamboo`。其他树种保留原公式，不引入原型 URL 分支、额外卖点对象或 CPU 逐叶更新。
 
@@ -33,7 +33,7 @@
 
 - [ ] **Step 1: 写竹簇布局的失败测试**
 
-在 `tests/leafspec.test.mjs` 中把两个常量改为：
+在 `tests/leafspec.test.mjs` 中把面积与尺寸相关常量改为：
 
 ```js
 const LEAF_COUNT_RANGE = { maple: [80, 100], birch: [145, 180], bamboo: [40, 40], pine: [62, 80], broadleaf: [90, 120] };
@@ -477,8 +477,8 @@ Expected: `standalone prototype hygiene OK`。
 - `npm test`：156/156，`# fail 0`。
 - `npm run build`：Vite 与 standalone exit 0。
 - 红证：40 叶、派生 meanSpan、材质 uniform、场景路由均在实现前失败，实现后通过。
-- 真实浏览器：默认竹林与其他四树种路由、近远景、中低画质、点击 burst、暂停恢复、实例计数、控制台与 WebGL 均按 Task 4 通过。
-- 单文件：无原型参数/切换器残留，竹林默认路径复验通过。
+- 完整浏览器验收按用户要求跳过；真实点击、运动周期、暂停恢复、帧时间和 `file://` 复验未纳入交付。
+- 单文件：无原型参数/切换器残留；浏览器复验按范围调整跳过。
 
 ## 真机门槛
 
@@ -508,7 +508,7 @@ git commit -m "docs: add bamboo leaf implementation handoff"
 - [x] Task 1：B 疏枝树冠 40 叶、派生规格与实例预算回归。
 - [x] Task 2：D 滑翔滚叶材质，含长轴滚动、偶发侧翻和轻微俯仰。
 - [x] Task 3：竹种场景路由，其他树种保持原路径；`npm test` 156/156。
-- [x] Task 4：真实浏览器、点击/暂停、单文件构建与原型残留检查。
+- [x] Task 4：静态门禁、实例计数、单文件构建与原型残留检查；完整浏览器验收按用户要求跳过。
 - [x] 更新 HANDOFF.md 与 TASKS.md。
 ```
 
