@@ -374,6 +374,8 @@ git commit -m "feat(bamboo): route rolling glide by species"
 
 ### Task 4: 浏览器验收、构建与交接
 
+范围调整（2027-01-01）：用户明确要求跳过完整浏览器验收并直接提交 PR。Step 2–4 中的浏览器运动、真实点击、暂停恢复、落地观察、帧时间和 `file://` 复验不再执行；静态门禁、实例预算、构建、原型残留检查与交接仍为必需项，文档不得宣称完整浏览器验收通过。
+
 **Files:**
 - Modify: `HANDOFF.md`
 - Modify: `TASKS.md`
